@@ -1,0 +1,470 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+enum EntityStatus {
+  active
+  inActive
+}
+
+enum RideType {
+  morning
+  afternoon
+}
+
+enum Frequency {
+  once
+  repeat
+}
+
+enum RepeatType {
+  limited
+  unlimited
+}
+
+enum TripStatus {
+  notStarted
+  inProgress
+  finished
+  canceled
+}
+
+enum PaidStatus {
+  paid
+  unpaid
+}
+
+enum ZoneType {
+  circle
+  polygon
+}
+
+enum DriverType {
+  driver
+  coordinator
+}
+
+enum TokenPanel {
+  superadmin
+  organization
+  driver
+}
+
+model Country {
+  id            String         @id @default(uuid())
+  name          String
+  nameAr        String         @map("name_ar")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+  cities        City[]
+  organizations Organization[]
+
+  @@map("countries")
+}
+
+model City {
+  id            String         @id @default(uuid())
+  name          String
+  nameAr        String         @map("name_ar")
+  countryId     String         @map("country_id")
+  country       Country        @relation(fields: [countryId], references: [id], onDelete: Restrict)
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+  zones         Zone[]
+  organizations Organization[]
+
+  @@index([countryId])
+  @@map("cities")
+}
+
+model OrganizationType {
+  id            String         @id @default(uuid())
+  name          String
+  nameAr        String         @map("name_ar")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+  organizations Organization[]
+
+  @@map("organization_types")
+}
+
+model VehicleType {
+  id        String       @id @default(uuid())
+  name      String
+  nameAr    String       @map("name_ar")
+  capacity  Int
+  status    EntityStatus @default(active)
+  createdAt DateTime     @default(now()) @map("created_at")
+  updatedAt DateTime     @updatedAt @map("updated_at")
+  vehicles  Vehicle[]
+
+  @@index([status])
+  @@map("vehicle_types")
+}
+
+model Plan {
+  id               String         @id @default(uuid())
+  name             String
+  nameAr           String         @map("name_ar")
+  pricePerStudent  Decimal        @map("price_per_student") @db.Decimal(10, 2)
+  pricePerVehicle  Decimal        @map("price_per_vehicle") @db.Decimal(10, 2)
+  features         Json
+  featuresAr       Json           @map("features_ar")
+  freeStudentLimit Int            @map("free_student_limit")
+  freeVehicleLimit Int            @map("free_vehicle_limit")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+  organizations    Organization[]
+
+  @@map("plans")
+}
+
+model Settings {
+  id          String   @id @default(uuid())
+  cuttingDate String   @map("cutting_date")
+  dueDuration Int      @map("due_duration")
+  collectDate String   @map("collect_date")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("settings")
+}
+
+model Zone {
+  id                   String        @id @default(uuid())
+  name                 String
+  nameAr               String        @map("name_ar")
+  cityId               String        @map("city_id")
+  city                 City          @relation(fields: [cityId], references: [id], onDelete: Restrict)
+  zoneType             ZoneType      @map("zone_type")
+  centerOfCoverageArea Json?         @map("center_of_coverage_area")
+  coverageAreaRadius   Int?          @map("coverage_area_radius")
+  points               Json?
+  createdAt            DateTime      @default(now()) @map("created_at")
+  updatedAt            DateTime      @updatedAt @map("updated_at")
+  students             Student[]
+  pickupPoints         PickupPoint[]
+
+  @@index([cityId])
+  @@map("zones")
+}
+
+model Organization {
+  id             String           @id @default(uuid())
+  name           String
+  nameAr         String           @map("name_ar")
+  email          String           @unique
+  phone          String
+  address        String
+  addressAr      String           @map("address_ar")
+  password       String
+  logo           String?
+  cityId         String           @map("city_id")
+  city           City             @relation(fields: [cityId], references: [id], onDelete: Restrict)
+  countryId      String           @map("country_id")
+  country        Country          @relation(fields: [countryId], references: [id], onDelete: Restrict)
+  orgTypeId      String           @map("org_type_id")
+  orgType        OrganizationType @relation(fields: [orgTypeId], references: [id], onDelete: Restrict)
+  planId         String?          @map("plan_id")
+  plan           Plan?            @relation(fields: [planId], references: [id], onDelete: SetNull)
+  orgCollectCash Boolean          @default(false) @map("org_collect_cash")
+  status         EntityStatus     @default(active)
+  cuttingDate    String?          @map("cutting_date")
+  dueDuration    Int?             @map("due_duration")
+  collectDate    String?          @map("collect_date")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  roles        Role[]
+  admins       Admin[]
+  vehicles     Vehicle[]
+  drivers      Driver[]
+  students     Student[]
+  pickupPoints PickupPoint[]
+  routes       Route[]
+  trips        Trip[]
+  tripRuns     TripRun[]
+  invoices     Invoice[]
+
+  @@index([cityId])
+  @@index([countryId])
+  @@index([orgTypeId])
+  @@index([planId])
+  @@index([status])
+  @@map("organizations")
+}
+
+model Role {
+  id             String           @id @default(uuid())
+  organizationId String?          @map("organization_id")
+  organization   Organization?    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  nameAr         String?          @map("name_ar")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+  permissions    RolePermission[]
+  admins         Admin[]
+
+  @@index([organizationId])
+  @@map("roles")
+}
+
+model RolePermission {
+  id       String @id @default(uuid())
+  roleId   String @map("role_id")
+  role     Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  resource String
+  actions  Json
+
+  @@unique([roleId, resource])
+  @@map("role_permissions")
+}
+
+model Admin {
+  id             String        @id @default(uuid())
+  organizationId String?       @map("organization_id")
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  email          String        @unique
+  password       String
+  roleId         String        @map("role_id")
+  role           Role          @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  @@index([organizationId])
+  @@index([roleId])
+  @@map("admins")
+}
+
+model Vehicle {
+  id                String       @id @default(uuid())
+  organizationId    String       @map("organization_id")
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  busNum            String       @map("bus_num")
+  plateNum          String       @map("plate_num")
+  maxSeats          Int          @map("max_seats")
+  licenseImage      String       @map("license_image")
+  licenseExpiryDate String       @map("license_expiry_date")
+  vehicleTypeId     String       @map("vehicle_type_id")
+  vehicleType       VehicleType  @relation(fields: [vehicleTypeId], references: [id], onDelete: Restrict)
+  busImage          String?      @map("bus_image")
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+  trips             Trip[]
+
+  @@unique([organizationId, plateNum])
+  @@index([organizationId])
+  @@index([vehicleTypeId])
+  @@map("vehicles")
+}
+
+model Driver {
+  id                String       @id @default(uuid())
+  organizationId    String       @map("organization_id")
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  type              DriverType
+  name              String
+  phone             String       @unique
+  password          String
+  nationalId        String       @map("national_id")
+  licenseExpiryDate String?      @map("license_expiry_date")
+  licenseImage      String?      @map("license_image")
+  driverImage       String?      @map("driver_image")
+  nationalIdImage   String?      @map("national_id_image")
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+
+  driverTrips      Trip[]    @relation("TripDriver")
+  coordinatorTrips Trip[]    @relation("TripCoordinator")
+  driverRuns       TripRun[] @relation("RunDriver")
+  coordinatorRuns  TripRun[] @relation("RunCoordinator")
+
+  @@index([organizationId])
+  @@index([organizationId, type])
+  @@map("drivers")
+}
+
+model Student {
+  id             String        @id @default(uuid())
+  organizationId String        @map("organization_id")
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  studentCode    String        @unique @map("student_code")
+  name           String
+  grade          String
+  classroom      String
+  zoneId         String        @map("zone_id")
+  zone           Zone          @relation(fields: [zoneId], references: [id], onDelete: Restrict)
+  parentNum      String        @map("parent_num")
+  studentImage   String?       @map("student_image")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+  tripStudents   TripStudent[]
+
+  @@index([organizationId])
+  @@index([zoneId])
+  @@index([organizationId, grade, classroom])
+  @@map("students")
+}
+
+model PickupPoint {
+  id                String             @id @default(uuid())
+  organizationId    String             @map("organization_id")
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  pickupPointName   String             @map("pickup_point_name")
+  pickupPointNameAr String?            @map("pickup_point_name_ar")
+  address           String
+  addressAr         String?            @map("address_ar")
+  lat               Float
+  lng               Float
+  zoneId            String             @map("zone_id")
+  zone              Zone               @relation(fields: [zoneId], references: [id], onDelete: Restrict)
+  createdAt         DateTime           @default(now()) @map("created_at")
+  updatedAt         DateTime           @updatedAt @map("updated_at")
+  routePickupPoints RoutePickupPoint[]
+
+  @@index([organizationId])
+  @@index([zoneId])
+  @@map("pickup_points")
+}
+
+model Route {
+  id                String             @id @default(uuid())
+  organizationId    String             @map("organization_id")
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  routeName         String             @map("route_name")
+  routeNameAr       String?            @map("route_name_ar")
+  createdAt         DateTime           @default(now()) @map("created_at")
+  updatedAt         DateTime           @updatedAt @map("updated_at")
+  routePickupPoints RoutePickupPoint[]
+  trips             Trip[]
+
+  @@index([organizationId])
+  @@map("routes")
+}
+
+model RoutePickupPoint {
+  id            String      @id @default(uuid())
+  routeId       String      @map("route_id")
+  route         Route       @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  pickupPointId String      @map("pickup_point_id")
+  pickupPoint   PickupPoint @relation(fields: [pickupPointId], references: [id], onDelete: Restrict)
+  order         Int
+
+  @@unique([routeId, order])
+  @@index([routeId])
+  @@index([pickupPointId])
+  @@map("route_pickup_points")
+}
+
+model Trip {
+  id             String        @id @default(uuid())
+  organizationId String        @map("organization_id")
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rideName       String        @map("ride_name")
+  rideNameAr     String?       @map("ride_name_ar")
+  rideType       RideType      @map("ride_type")
+  frequency      Frequency
+  repeatType     RepeatType?   @map("repeat_type")
+  startDate      String        @map("start_date")
+  endDate        String?       @map("end_date")
+  startTime      String        @map("start_time")
+  isCanceled     Boolean       @default(false) @map("is_canceled")
+  driverId       String        @map("driver_id")
+  driver         Driver        @relation("TripDriver", fields: [driverId], references: [id], onDelete: Restrict)
+  coordinatorId  String?       @map("coordinator_id")
+  coordinator    Driver?       @relation("TripCoordinator", fields: [coordinatorId], references: [id], onDelete: SetNull)
+  vehicleId      String        @map("vehicle_id")
+  vehicle        Vehicle       @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  routeId        String        @map("route_id")
+  route          Route         @relation(fields: [routeId], references: [id], onDelete: Restrict)
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+  students       TripStudent[]
+  runs           TripRun[]
+
+  @@index([organizationId])
+  @@index([organizationId, rideType])
+  @@index([organizationId, startDate])
+  @@index([driverId])
+  @@index([coordinatorId])
+  @@index([vehicleId])
+  @@index([routeId])
+  @@map("trips")
+}
+
+model TripStudent {
+  id        String  @id @default(uuid())
+  tripId    String  @map("trip_id")
+  trip      Trip    @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  studentId String  @map("student_id")
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([tripId, studentId])
+  @@index([studentId])
+  @@map("trip_students")
+}
+
+model TripRun {
+  id             String       @id @default(uuid())
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  tripId         String       @map("trip_id")
+  trip           Trip         @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  date           String
+  status         TripStatus   @default(notStarted)
+  driverId       String       @map("driver_id")
+  driver         Driver       @relation("RunDriver", fields: [driverId], references: [id], onDelete: Restrict)
+  coordinatorId  String?      @map("coordinator_id")
+  coordinator    Driver?      @relation("RunCoordinator", fields: [coordinatorId], references: [id], onDelete: SetNull)
+  startedAt      DateTime?    @map("started_at")
+  endedAt        DateTime?    @map("ended_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  @@unique([tripId, date])
+  @@index([organizationId])
+  @@index([driverId])
+  @@index([coordinatorId])
+  @@index([date, status])
+  @@map("trip_runs")
+}
+
+model Invoice {
+  id               String       @id @default(uuid())
+  organizationId   String       @map("organization_id")
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invoiceNum       String       @unique @map("invoice_num")
+  startDate        String       @map("start_date")
+  endDate          String       @map("end_date")
+  paidStatus       PaidStatus   @default(unpaid) @map("paid_status")
+  totalStudents    Int          @map("total_students")
+  totalVehicles    Int          @map("total_vehicles")
+  pricePerStudent  Decimal      @map("price_per_student") @db.Decimal(10, 2)
+  pricePerVehicle  Decimal      @map("price_per_vehicle") @db.Decimal(10, 2)
+  freeStudentLimit Int          @map("free_student_limit")
+  freeVehicleLimit Int          @map("free_vehicle_limit")
+  cash             Decimal      @db.Decimal(10, 2)
+  remainingCash    Decimal      @map("remaining_cash") @db.Decimal(10, 2)
+  createdAt        DateTime     @default(now()) @map("created_at")
+  updatedAt        DateTime     @updatedAt @map("updated_at")
+
+  @@index([organizationId])
+  @@index([organizationId, startDate, endDate])
+  @@map("invoices")
+}
+
+model RevokedToken {
+  id        String     @id @default(uuid())
+  jti       String     @unique
+  panel     TokenPanel
+  expiresAt DateTime   @map("expires_at")
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  @@index([expiresAt])
+  @@map("revoked_tokens")
+}

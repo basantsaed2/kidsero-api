@@ -1,0 +1,66 @@
+import { ConflictError, NotFoundError } from "../../core/errors/app-error";
+import { buildPaginatedResult, parsePagination } from "../../core/utils/pagination";
+import { plansRepository } from "./plans.repository";
+import { CreatePlanInput, UpdatePlanInput } from "./plans.schema";
+
+function formatPlan(plan: {
+  id: string;
+  name: string;
+  nameAr: string;
+  pricePerStudent: unknown;
+  pricePerVehicle: unknown;
+  features: unknown;
+  featuresAr: unknown;
+  freeStudentLimit: number;
+  freeVehicleLimit: number;
+}) {
+  return {
+    id: plan.id,
+    name: plan.name,
+    nameAr: plan.nameAr,
+    pricePerStudent: Number(plan.pricePerStudent),
+    pricePerVehicle: Number(plan.pricePerVehicle),
+    features: Array.isArray(plan.features) ? (plan.features as string[]) : [],
+    featuresAr: Array.isArray(plan.featuresAr) ? (plan.featuresAr as string[]) : [],
+    freeStudentLimit: plan.freeStudentLimit,
+    freeVehicleLimit: plan.freeVehicleLimit,
+  };
+}
+
+export const plansService = {
+  async list(query: Record<string, unknown>) {
+    const { page, limit, skip, search } = parsePagination(query);
+    const { items, total } = await plansRepository.findMany({ skip, take: limit, search });
+    return buildPaginatedResult(items.map(formatPlan), total, page, limit);
+  },
+
+  async getById(id: string) {
+    const plan = await plansRepository.findById(id);
+    if (!plan) throw new NotFoundError("Plan not found");
+    return formatPlan(plan);
+  },
+
+  async create(input: CreatePlanInput) {
+    const created = await plansRepository.create(input);
+    return formatPlan(created);
+  },
+
+  async update(id: string, input: UpdatePlanInput) {
+    const existing = await plansRepository.findById(id);
+    if (!existing) throw new NotFoundError("Plan not found");
+    const updated = await plansRepository.update(id, input);
+    return formatPlan(updated);
+  },
+
+  async remove(id: string) {
+    const existing = await plansRepository.findById(id);
+    if (!existing) throw new NotFoundError("Plan not found");
+
+    if (await plansRepository.isInUse(id)) {
+      throw new ConflictError("Plan is in use and cannot be deleted");
+    }
+
+    await plansRepository.delete(id);
+    return {};
+  },
+};
