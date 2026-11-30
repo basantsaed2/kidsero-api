@@ -135,6 +135,35 @@ export const driverAppService = {
     const run = await driverAppRepository.findRunDetailForUser(organizationId, userId, runId);
     if (!run) throw new NotFoundError("Trip not found");
 
+    const pickupPoints =
+      run.pickupPoints.length > 0
+        ? run.pickupPoints.map((rp) => ({
+            id: rp.pickupPoint.id,
+            pickupPointName: rp.pickupPoint.pickupPointName,
+            pickupPointNameAr: rp.pickupPoint.pickupPointNameAr ?? null,
+            address: rp.pickupPoint.address,
+            addressAr: rp.pickupPoint.addressAr ?? null,
+            lat: rp.pickupPoint.lat,
+            lng: rp.pickupPoint.lng,
+            order: rp.order,
+            status: rp.status,
+            arrivedAt: rp.arrivedAt ? rp.arrivedAt.toISOString() : null,
+            completedAt: rp.completedAt ? rp.completedAt.toISOString() : null,
+          }))
+        : run.trip.route.routePickupPoints.map((rp) => ({
+            id: rp.pickupPoint.id,
+            pickupPointName: rp.pickupPoint.pickupPointName,
+            pickupPointNameAr: rp.pickupPoint.pickupPointNameAr ?? null,
+            address: rp.pickupPoint.address,
+            addressAr: rp.pickupPoint.addressAr ?? null,
+            lat: rp.pickupPoint.lat,
+            lng: rp.pickupPoint.lng,
+            order: rp.order,
+            status: "pending" as const,
+            arrivedAt: null,
+            completedAt: null,
+          }));
+
     return {
       id: run.id,
       rideName: run.trip.rideName,
@@ -150,16 +179,7 @@ export const driverAppService = {
         id: run.trip.route.id,
         routeName: run.trip.route.routeName,
         routeNameAr: run.trip.route.routeNameAr ?? null,
-        pickupPoints: run.trip.route.routePickupPoints.map((rp) => ({
-          id: rp.pickupPoint.id,
-          pickupPointName: rp.pickupPoint.pickupPointName,
-          pickupPointNameAr: rp.pickupPoint.pickupPointNameAr ?? null,
-          address: rp.pickupPoint.address,
-          addressAr: rp.pickupPoint.addressAr ?? null,
-          lat: rp.pickupPoint.lat,
-          lng: rp.pickupPoint.lng,
-          order: rp.order,
-        })),
+        pickupPoints,
       },
       students: run.trip.students.map((ts) => ({
         id: ts.student.id,
@@ -169,7 +189,7 @@ export const driverAppService = {
         classroom: ts.student.classroom,
         image: fileStorage.getPublicUrl(ts.student.studentImage),
         parentNum: ts.student.parentNum,
-        pickupPointId: null,
+        pickupPointId: ts.pickupPointId ?? null,
       })),
     };
   },
@@ -188,17 +208,14 @@ export const driverAppService = {
     }
 
     const now = new Date();
-    const updatedCount = await driverAppRepository.transitionRunStatus(
+    const { started, currentPickupPointId } = await driverAppRepository.startRunTransaction(
       organizationId,
       userId,
       runId,
-      "notStarted",
-      "inProgress",
-      "startedAt",
       now
     );
 
-    if (updatedCount === 0) {
+    if (!started) {
       throw new ConflictError("Trip cannot be started from its current status");
     }
 
@@ -206,6 +223,7 @@ export const driverAppService = {
       id: runId,
       status: "inProgress" as const,
       startedAt: now.toISOString(),
+      currentPickupPointId,
     };
   },
 
@@ -218,13 +236,10 @@ export const driverAppService = {
     }
 
     const now = new Date();
-    const updatedCount = await driverAppRepository.transitionRunStatus(
+    const updatedCount = await driverAppRepository.endRunTransaction(
       organizationId,
       userId,
       runId,
-      "inProgress",
-      "finished",
-      "endedAt",
       now
     );
 

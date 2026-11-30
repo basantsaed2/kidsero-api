@@ -1,0 +1,87 @@
+model Organization {
+  id             String           @id @default(uuid())
+  name           String
+  nameAr         String           @map("name_ar")
+  email          String           @unique
+  phone          String
+  address        String
+  addressAr      String           @map("address_ar")
+  password       String
+  logo           String?
+  cityId         String           @map("city_id")
+  city           City             @relation(fields: [cityId], references: [id], onDelete: Restrict)
+  countryId      String           @map("country_id")
+  country        Country          @relation(fields: [countryId], references: [id], onDelete: Restrict)
+  orgTypeId      String           @map("org_type_id")
+  orgType        OrganizationType @relation(fields: [orgTypeId], references: [id], onDelete: Restrict)
+  planId         String?          @map("plan_id")
+  plan           Plan?            @relation(fields: [planId], references: [id], onDelete: SetNull)
+  orgCollectCash Boolean          @default(false) @map("org_collect_cash")
+  status         EntityStatus     @default(active)
+  cuttingDate    String?          @map("cutting_date")
+  dueDuration    Int?             @map("due_duration")
+  collectDate    String?          @map("collect_date")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  roles        Role[]
+  admins       Admin[]
+  vehicles     Vehicle[]
+  drivers      Driver[]
+  students     Student[]
+  pickupPoints PickupPoint[]
+  routes       Route[]
+  trips        Trip[]
+  tripRuns     TripRun[]
+  invoices     Invoice[]
+
+  @@index([cityId])
+  @@index([countryId])
+  @@index([orgTypeId])
+  @@index([planId])
+  @@index([status])
+  @@map("organizations")
+}
+
+model Role {
+  id             String           @id @default(uuid())
+  organizationId String?          @map("organization_id")
+  organization   Organization?    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  nameAr         String?          @map("name_ar")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+  permissions    RolePermission[]
+  admins         Admin[]
+
+  @@index([organizationId])
+  @@map("roles")
+}
+
+model RolePermission {
+  id       String @id @default(uuid())
+  roleId   String @map("role_id")
+  role     Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  resource String
+  actions  Json
+
+  @@unique([roleId, resource])
+  @@map("role_permissions")
+}
+
+model Admin {
+  id             String        @id @default(uuid())
+  organizationId String?       @map("organization_id")
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  email          String        @unique
+  password       String
+  roleId         String        @map("role_id")
+  role           Role          @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  @@index([organizationId])
+  @@index([roleId])
+  @@map("admins")
+}

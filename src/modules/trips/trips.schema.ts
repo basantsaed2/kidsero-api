@@ -5,6 +5,8 @@ const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 const tripStudentItemSchema = z.object({
   studentId: z.string().trim().min(1, "studentId is required"),
+  // Optional pickup point assignment (v1.2). Must belong to the trip's route (validated in service).
+  pickupPointId: z.string().trim().min(1).nullable().optional(),
 });
 
 export const tripListQuerySchema = z.object({

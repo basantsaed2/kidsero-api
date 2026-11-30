@@ -106,6 +106,18 @@ export const tripsRepository = {
     });
   },
 
+  async findRoutePickupPointIds(organizationId: string, routeId: string): Promise<string[]> {
+    const route = await forTenant(organizationId).route.findFirst({
+      where: { id: routeId },
+      select: {
+        routePickupPoints: {
+          select: { pickupPointId: true },
+        },
+      },
+    });
+    return route ? route.routePickupPoints.map((rp) => rp.pickupPointId) : [];
+  },
+
   async findStudentsInOrg(organizationId: string, ids: string[]) {
     if (ids.length === 0) return [];
     const rows = await forTenant(organizationId).student.findMany({
@@ -130,7 +142,7 @@ export const tripsRepository = {
       coordinatorId: string | null;
       vehicleId: string;
       routeId: string;
-      studentIds: string[];
+      students: Array<{ studentId: string; pickupPointId: string | null }>;
       runDates: string[];
     }
   ) {
@@ -151,7 +163,10 @@ export const tripsRepository = {
           vehicleId: data.vehicleId,
           routeId: data.routeId,
           students: {
-            create: data.studentIds.map((studentId) => ({ studentId })),
+            create: data.students.map((s) => ({
+              studentId: s.studentId,
+              pickupPointId: s.pickupPointId,
+            })),
           },
         },
       });
@@ -203,7 +218,7 @@ export const tripsRepository = {
     id: string,
     params: {
       tripData: Prisma.TripUncheckedUpdateInput;
-      studentIds?: string[] | undefined;
+      students?: Array<{ studentId: string; pickupPointId: string | null }> | undefined;
       driverIdForNotStarted?: string | undefined;
       coordinatorIdForNotStarted?: string | null | undefined;
       cancelNotStartedAfterDate?: string | undefined;
@@ -214,13 +229,17 @@ export const tripsRepository = {
     }
   ) {
     return prisma.$transaction(async (tx) => {
-      if (params.studentIds !== undefined) {
+      if (params.students !== undefined) {
         await tx.tripStudent.deleteMany({
           where: { tripId: id, trip: { organizationId } },
         });
-        if (params.studentIds.length > 0) {
+        if (params.students.length > 0) {
           await tx.tripStudent.createMany({
-            data: params.studentIds.map((studentId) => ({ tripId: id, studentId })),
+            data: params.students.map((s) => ({
+              tripId: id,
+              studentId: s.studentId,
+              pickupPointId: s.pickupPointId,
+            })),
           });
         }
       }

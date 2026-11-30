@@ -1,0 +1,75 @@
+model Student {
+  id             String             @id @default(uuid())
+  organizationId String             @map("organization_id")
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  studentCode    String             @unique @map("student_code")
+  name           String
+  grade          String
+  classroom      String
+  zoneId         String             @map("zone_id")
+  zone           Zone               @relation(fields: [zoneId], references: [id], onDelete: Restrict)
+  parentNum      String             @map("parent_num")
+  studentImage   String?            @map("student_image")
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+  tripStudents   TripStudent[]
+  alertStudents  TripAlertStudent[]
+
+  @@index([organizationId])
+  @@index([zoneId])
+  @@index([organizationId, grade, classroom])
+  @@map("students")
+}
+
+model PickupPoint {
+  id                String               @id @default(uuid())
+  organizationId    String               @map("organization_id")
+  organization      Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  pickupPointName   String               @map("pickup_point_name")
+  pickupPointNameAr String?              @map("pickup_point_name_ar")
+  address           String
+  addressAr         String?              @map("address_ar")
+  lat               Float
+  lng               Float
+  zoneId            String               @map("zone_id")
+  zone              Zone                 @relation(fields: [zoneId], references: [id], onDelete: Restrict)
+  createdAt         DateTime             @default(now()) @map("created_at")
+  updatedAt         DateTime             @updatedAt @map("updated_at")
+  routePickupPoints RoutePickupPoint[]
+  tripStudents      TripStudent[]
+  runPickupPoints   TripRunPickupPoint[]
+  alerts            TripAlert[]
+
+  @@index([organizationId])
+  @@index([zoneId])
+  @@map("pickup_points")
+}
+
+model Route {
+  id                String             @id @default(uuid())
+  organizationId    String             @map("organization_id")
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  routeName         String             @map("route_name")
+  routeNameAr       String?            @map("route_name_ar")
+  createdAt         DateTime           @default(now()) @map("created_at")
+  updatedAt         DateTime           @updatedAt @map("updated_at")
+  routePickupPoints RoutePickupPoint[]
+  trips             Trip[]
+
+  @@index([organizationId])
+  @@map("routes")
+}
+
+model RoutePickupPoint {
+  id            String      @id @default(uuid())
+  routeId       String      @map("route_id")
+  route         Route       @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  pickupPointId String      @map("pickup_point_id")
+  pickupPoint   PickupPoint @relation(fields: [pickupPointId], references: [id], onDelete: Restrict)
+  order         Int
+
+  @@unique([routeId, order])
+  @@index([routeId])
+  @@index([pickupPointId])
+  @@map("route_pickup_points")
+}

@@ -122,7 +122,10 @@ function formatTrip(trip: TripWithRelations, today: string) {
     coordinator: trip.coordinator ?? null,
     vehicle: trip.vehicle,
     route: trip.route,
-    students: trip.students.map((s) => s.student),
+    students: trip.students.map((s) => ({
+      ...s.student,
+      pickupPointId: s.pickupPointId ?? null,
+    })),
   };
 }
 
@@ -165,7 +168,8 @@ async function validateTripEntities(
     coordinatorId?: string | null | undefined;
     vehicleId?: string | undefined;
     routeId?: string | undefined;
-    studentIds?: string[] | undefined;
+    effectiveRouteId?: string | undefined;
+    students?: Array<{ studentId: string; pickupPointId?: string | null | undefined }> | undefined;
   }
 ) {
   if (params.driverId !== undefined) {
@@ -208,19 +212,36 @@ async function validateTripEntities(
     }
   }
 
-  if (params.studentIds !== undefined) {
-    const uniqueIds = new Set(params.studentIds);
-    if (uniqueIds.size !== params.studentIds.length) {
+  if (params.students !== undefined) {
+    const studentIds = params.students.map((s) => s.studentId);
+    const uniqueIds = new Set(studentIds);
+    if (uniqueIds.size !== studentIds.length) {
       throw new BadRequestError("Validation failed", [
         { field: "students", message: "Duplicate studentId in students list" },
       ]);
     }
 
-    const foundIds = await tripsRepository.findStudentsInOrg(organizationId, params.studentIds);
-    if (foundIds.length !== params.studentIds.length) {
+    const foundIds = await tripsRepository.findStudentsInOrg(organizationId, studentIds);
+    if (foundIds.length !== studentIds.length) {
       throw new BadRequestError("Validation failed", [
         { field: "students", message: "One or more students were not found in organization" },
       ]);
+    }
+
+    const requestedPickupPointIds = params.students
+      .map((s) => s.pickupPointId)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+    if (requestedPickupPointIds.length > 0 && params.effectiveRouteId) {
+      const routePickupPointIds = new Set(
+        await tripsRepository.findRoutePickupPointIds(organizationId, params.effectiveRouteId)
+      );
+      for (const ppId of requestedPickupPointIds) {
+        if (!routePickupPointIds.has(ppId)) {
+          throw new BadRequestError("Validation failed", [
+            { field: "students", message: "pickupPointId does not belong to the trip's route" },
+          ]);
+        }
+      }
     }
   }
 }
@@ -288,14 +309,18 @@ export const tripsService = {
       endDate: input.endDate ?? null,
     });
 
-    const studentIds = input.students.map((s) => s.studentId);
+    const students = input.students.map((s) => ({
+      studentId: s.studentId,
+      pickupPointId: s.pickupPointId ?? null,
+    }));
 
     await validateTripEntities(organizationId, {
       driverId: input.driverId,
       coordinatorId: input.coordinatorId ?? null,
       vehicleId: input.vehicleId,
       routeId: input.routeId,
-      studentIds,
+      effectiveRouteId: input.routeId,
+      students,
     });
 
     const today = getTodayDate();
@@ -320,7 +345,7 @@ export const tripsService = {
       coordinatorId: input.coordinatorId ?? null,
       vehicleId: input.vehicleId,
       routeId: input.routeId,
-      studentIds,
+      students,
       runDates,
     });
 
@@ -397,14 +422,20 @@ export const tripsService = {
       }
     }
 
-    const studentIds = input.students ? input.students.map((s) => s.studentId) : undefined;
+    const students = input.students
+      ? input.students.map((s) => ({
+          studentId: s.studentId,
+          pickupPointId: s.pickupPointId ?? null,
+        }))
+      : undefined;
 
     await validateTripEntities(organizationId, {
       driverId: input.driverId,
       coordinatorId: input.coordinatorId,
       vehicleId: input.vehicleId,
       routeId: input.routeId,
-      studentIds,
+      effectiveRouteId: input.routeId ?? existing.route.id,
+      students,
     });
 
     const today = getTodayDate();
@@ -457,7 +488,7 @@ export const tripsService = {
 
     const updated = await tripsRepository.updateScheduleAndRuns(organizationId, id, {
       tripData,
-      studentIds,
+      students,
       driverIdForNotStarted: input.driverId,
       coordinatorIdForNotStarted: input.coordinatorId,
       cancelAllNotStarted,

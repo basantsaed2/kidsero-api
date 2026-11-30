@@ -1,4 +1,6 @@
-import { Prisma, TripStatus } from "@prisma/client";
+import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
+import { ConflictError } from "../../core/errors/app-error";
 import { prisma, forTenant } from "../../prisma/client";
 
 const runListInclude = {
@@ -18,6 +20,22 @@ const runListInclude = {
 const runDetailInclude = {
   driver: { select: { id: true, name: true, phone: true } },
   coordinator: { select: { id: true, name: true, phone: true } },
+  pickupPoints: {
+    orderBy: { order: "asc" as const },
+    include: {
+      pickupPoint: {
+        select: {
+          id: true,
+          pickupPointName: true,
+          pickupPointNameAr: true,
+          address: true,
+          addressAr: true,
+          lat: true,
+          lng: true,
+        },
+      },
+    },
+  },
   trip: {
     include: {
       vehicle: { select: { id: true, busNum: true, plateNum: true, maxSeats: true } },
@@ -190,27 +208,118 @@ export const driverAppRepository = {
     });
   },
 
-  async transitionRunStatus(
+  async startRunTransaction(
     organizationId: string,
     userId: string,
     runId: string,
-    fromStatus: TripStatus,
-    toStatus: TripStatus,
-    timestampField: "startedAt" | "endedAt",
-    timestamp: Date
-  ): Promise<number> {
-    const res = await forTenant(organizationId).tripRun.updateMany({
-      where: {
-        id: runId,
-        status: fromStatus,
-        OR: [{ driverId: userId }, { coordinatorId: userId }],
-      },
-      data: {
-        status: toStatus,
-        [timestampField]: timestamp,
-      },
+    now: Date
+  ): Promise<{ started: boolean; currentPickupPointId: string | null }> {
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.tripRun.updateMany({
+        where: {
+          id: runId,
+          organizationId,
+          status: "notStarted",
+          OR: [{ driverId: userId }, { coordinatorId: userId }],
+        },
+        data: {
+          status: "inProgress",
+          startedAt: now,
+        },
+      });
+      if (updated.count === 0) {
+        return { started: false, currentPickupPointId: null };
+      }
+
+      const run = await tx.tripRun.findUniqueOrThrow({
+        where: { id: runId },
+        select: {
+          tripId: true,
+          trip: {
+            select: {
+              route: {
+                select: {
+                  routePickupPoints: {
+                    orderBy: { order: "asc" },
+                    select: { pickupPointId: true, order: true },
+                  },
+                },
+              },
+              students: {
+                select: { studentId: true, pickupPointId: true },
+              },
+            },
+          },
+        },
+      });
+
+      const stops = run.trip.route.routePickupPoints;
+      if (stops.length === 0) {
+        return { started: true, currentPickupPointId: null };
+      }
+
+      await tx.tripRunPickupPoint.createMany({
+        data: stops.map((s, idx) => ({
+          runId,
+          pickupPointId: s.pickupPointId,
+          order: s.order,
+          status: idx === 0 ? ("approaching" as const) : ("pending" as const),
+        })),
+        skipDuplicates: true,
+      });
+
+      const firstStopId = stops[0]!.pickupPointId;
+      const studentsForFirst = run.trip.students
+        .filter((s) => s.pickupPointId === firstStopId)
+        .map((s) => s.studentId);
+
+      await tx.tripAlert.create({
+        data: {
+          runId,
+          tripId: run.tripId,
+          pickupPointId: firstStopId,
+          alertType: "approaching",
+          students: {
+            create: studentsForFirst.map((studentId) => ({
+              id: randomUUID(),
+              studentId,
+            })),
+          },
+        },
+      });
+
+      return { started: true, currentPickupPointId: firstStopId };
     });
-    return res.count;
+  },
+
+  async endRunTransaction(
+    organizationId: string,
+    userId: string,
+    runId: string,
+    now: Date
+  ): Promise<number> {
+    return prisma.$transaction(async (tx) => {
+      const incompleteStops = await tx.tripRunPickupPoint.count({
+        where: { runId, status: { not: "completed" } },
+      });
+      if (incompleteStops > 0) {
+        throw new ConflictError("All pickup points must be completed before ending the trip");
+      }
+
+      const res = await tx.tripRun.updateMany({
+        where: {
+          id: runId,
+          organizationId,
+          status: "inProgress",
+          OR: [{ driverId: userId }, { coordinatorId: userId }],
+        },
+        data: {
+          status: "finished",
+          endedAt: now,
+        },
+      });
+      return res.count;
+    });
   },
 
   async findHistoryRunsForUser(

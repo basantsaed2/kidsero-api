@@ -1,0 +1,98 @@
+model Country {
+  id            String         @id @default(uuid())
+  name          String
+  nameAr        String         @map("name_ar")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+  cities        City[]
+  organizations Organization[]
+
+  @@map("countries")
+}
+
+model City {
+  id            String         @id @default(uuid())
+  name          String
+  nameAr        String         @map("name_ar")
+  countryId     String         @map("country_id")
+  country       Country        @relation(fields: [countryId], references: [id], onDelete: Restrict)
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+  zones         Zone[]
+  organizations Organization[]
+
+  @@index([countryId])
+  @@map("cities")
+}
+
+model OrganizationType {
+  id            String         @id @default(uuid())
+  name          String
+  nameAr        String         @map("name_ar")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+  organizations Organization[]
+
+  @@map("organization_types")
+}
+
+model VehicleType {
+  id        String       @id @default(uuid())
+  name      String
+  nameAr    String       @map("name_ar")
+  capacity  Int
+  status    EntityStatus @default(active)
+  createdAt DateTime     @default(now()) @map("created_at")
+  updatedAt DateTime     @updatedAt @map("updated_at")
+  vehicles  Vehicle[]
+
+  @@index([status])
+  @@map("vehicle_types")
+}
+
+model Plan {
+  id               String         @id @default(uuid())
+  name             String
+  nameAr           String         @map("name_ar")
+  pricePerStudent  Decimal        @map("price_per_student") @db.Decimal(10, 2)
+  pricePerVehicle  Decimal        @map("price_per_vehicle") @db.Decimal(10, 2)
+  features         Json
+  featuresAr       Json           @map("features_ar")
+  freeStudentLimit Int            @map("free_student_limit")
+  freeVehicleLimit Int            @map("free_vehicle_limit")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+  organizations    Organization[]
+
+  @@map("plans")
+}
+
+model Settings {
+  id          String   @id @default(uuid())
+  cuttingDate String   @map("cutting_date")
+  dueDuration Int      @map("due_duration")
+  collectDate String   @map("collect_date")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("settings")
+}
+
+model Zone {
+  id                   String        @id @default(uuid())
+  name                 String
+  nameAr               String        @map("name_ar")
+  cityId               String        @map("city_id")
+  city                 City          @relation(fields: [cityId], references: [id], onDelete: Restrict)
+  zoneType             ZoneType      @map("zone_type")
+  centerOfCoverageArea Json?         @map("center_of_coverage_area")
+  coverageAreaRadius   Int?          @map("coverage_area_radius")
+  points               Json?
+  createdAt            DateTime      @default(now()) @map("created_at")
+  updatedAt            DateTime      @updatedAt @map("updated_at")
+  students             Student[]
+  pickupPoints         PickupPoint[]
+
+  @@index([cityId])
+  @@map("zones")
+}

@@ -26,5 +26,15 @@ export const driverTripActionSchema = z.object({
   tripId: z.string().trim().min(1, "tripId is required"),
 });
 
+export const driverPickupPointActionSchema = z.object({
+  tripId: z.string().trim().min(1, "tripId is required"),
+  pickupPointId: z.string().trim().min(1, "pickupPointId is required"),
+});
+
+export const tripAlertsQuerySchema = z.object({
+  pickupPointId: z.string().trim().min(1).optional(),
+});
+
 export type UpdateDriverProfileInput = z.infer<typeof updateDriverProfileSchema>;
 export type DriverTripActionInput = z.infer<typeof driverTripActionSchema>;
+export type DriverPickupPointActionInput = z.infer<typeof driverPickupPointActionSchema>;

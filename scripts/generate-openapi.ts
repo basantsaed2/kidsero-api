@@ -359,6 +359,9 @@ const examples = {
           lat: 30.0561,
           lng: 31.3301,
           order: 1,
+          status: "pending",
+          arrivedAt: null,
+          completedAt: null,
         },
       ],
     },
@@ -371,7 +374,7 @@ const examples = {
         classroom: "A",
         image: null,
         parentNum: "+201200000000",
-        pickupPointId: null,
+        pickupPointId: "p-1",
       },
     ],
   },
@@ -385,6 +388,56 @@ const examples = {
     startedAt: "2026-11-25T05:01:00Z",
     endedAt: "2026-11-25T06:10:00Z",
     studentsCount: 25,
+  },
+  tripTrack: {
+    tripId: "t-1",
+    tripStatus: "inProgress",
+    currentPickupPointId: "p-2",
+    pickupPoints: [
+      {
+        pickupPointId: "p-1",
+        pickupPointName: "Gate 3",
+        pickupPointNameAr: "البوابة 3",
+        order: 1,
+        status: "completed",
+        arrivedAt: "2026-12-01T05:10:00Z",
+        completedAt: "2026-12-01T05:14:00Z",
+      },
+      {
+        pickupPointId: "p-2",
+        pickupPointName: "Gate 5",
+        pickupPointNameAr: "البوابة 5",
+        order: 2,
+        status: "arrived",
+        arrivedAt: "2026-12-01T05:22:00Z",
+        completedAt: null,
+      },
+    ],
+  },
+  tripAlert: {
+    id: "al-2",
+    tripId: "t-1",
+    alertType: "arrived",
+    pickupPointId: "p-2",
+    pickupPointName: "Gate 5",
+    pickupPointNameAr: "البوابة 5",
+    order: 2,
+    students: [{ id: "s-2", name: "Mona", parentNum: "+201300000000" }],
+    createdAt: "2026-12-01T05:22:00Z",
+  },
+  arriveResponse: {
+    tripId: "run-1",
+    pickupPointId: "p-2",
+    order: 2,
+    status: "arrived",
+    arrivedAt: "2026-12-01T05:22:00Z",
+    alert: { id: "al-2", alertType: "arrived" },
+  },
+  completeResponse: {
+    tripId: "run-1",
+    completedPickupPointId: "p-2",
+    nextPickupPoint: { pickupPointId: "p-3", order: 3, status: "approaching" },
+    alert: { id: "al-3", alertType: "approaching", pickupPointId: "p-3" },
   },
 };
 
@@ -1016,6 +1069,103 @@ const components: JsonObject = {
         status: { type: "string", enum: ["notStarted", "inProgress", "finished", "canceled"] },
         startedAt: { type: "string", format: "date-time", nullable: true, readOnly: true },
         endedAt: { type: "string", format: "date-time", nullable: true, readOnly: true },
+        currentPickupPointId: { type: "string", nullable: true, readOnly: true },
+      },
+    },
+    TripTrackResponse: {
+      type: "object",
+      required: ["tripId", "tripStatus", "currentPickupPointId", "pickupPoints"],
+      properties: {
+        tripId: { type: "string", readOnly: true },
+        tripStatus: { type: "string", enum: ["notStarted", "inProgress", "finished", "canceled"] },
+        currentPickupPointId: { type: "string", nullable: true, readOnly: true },
+        pickupPoints: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["pickupPointId", "pickupPointName", "pickupPointNameAr", "order", "status", "arrivedAt", "completedAt"],
+            properties: {
+              pickupPointId: { type: "string" },
+              pickupPointName: { type: "string" },
+              pickupPointNameAr: { type: "string", nullable: true },
+              order: { type: "integer" },
+              status: { type: "string", enum: ["pending", "approaching", "arrived", "completed"] },
+              arrivedAt: { type: "string", format: "date-time", nullable: true },
+              completedAt: { type: "string", format: "date-time", nullable: true },
+            },
+          },
+        },
+      },
+    },
+    TripAlertItem: {
+      type: "object",
+      required: ["id", "tripId", "alertType", "pickupPointId", "pickupPointName", "pickupPointNameAr", "order", "students", "createdAt"],
+      properties: {
+        id: { type: "string", readOnly: true },
+        tripId: { type: "string", readOnly: true },
+        alertType: { type: "string", enum: ["approaching", "arrived"] },
+        pickupPointId: { type: "string" },
+        pickupPointName: { type: "string" },
+        pickupPointNameAr: { type: "string", nullable: true },
+        order: { type: "integer" },
+        students: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["id", "name", "parentNum"],
+            properties: {
+              id: { type: "string" },
+              name: { type: "string" },
+              parentNum: { type: "string" },
+            },
+          },
+        },
+        createdAt: { type: "string", format: "date-time", readOnly: true },
+      },
+    },
+    PickupPointArriveResponse: {
+      type: "object",
+      required: ["tripId", "pickupPointId", "order", "status", "arrivedAt", "alert"],
+      properties: {
+        tripId: { type: "string" },
+        pickupPointId: { type: "string" },
+        order: { type: "integer" },
+        status: { type: "string", enum: ["arrived"] },
+        arrivedAt: { type: "string", format: "date-time" },
+        alert: {
+          type: "object",
+          required: ["id", "alertType"],
+          properties: {
+            id: { type: "string" },
+            alertType: { type: "string", enum: ["arrived"] },
+          },
+        },
+      },
+    },
+    PickupPointCompleteResponse: {
+      type: "object",
+      required: ["tripId", "completedPickupPointId", "nextPickupPoint", "alert"],
+      properties: {
+        tripId: { type: "string" },
+        completedPickupPointId: { type: "string" },
+        nextPickupPoint: {
+          type: "object",
+          nullable: true,
+          properties: {
+            pickupPointId: { type: "string" },
+            order: { type: "integer" },
+            status: { type: "string", enum: ["approaching"] },
+          },
+        },
+        alert: {
+          type: "object",
+          nullable: true,
+          properties: {
+            id: { type: "string" },
+            alertType: { type: "string", enum: ["approaching"] },
+            pickupPointId: { type: "string" },
+          },
+        },
       },
     },
     DriverProfile: {
@@ -1125,6 +1275,9 @@ const components: JsonObject = {
                   lat: { type: "number" },
                   lng: { type: "number" },
                   order: { type: "integer" },
+                  status: { type: "string", enum: ["pending", "approaching", "arrived", "completed"] },
+                  arrivedAt: { type: "string", format: "date-time", nullable: true },
+                  completedAt: { type: "string", format: "date-time", nullable: true },
                 },
               },
             },
@@ -2250,7 +2403,10 @@ const paths: JsonObject = {
           items: {
             type: "object",
             required: ["studentId"],
-            properties: { studentId: { type: "string" } },
+            properties: {
+              studentId: { type: "string" },
+              pickupPointId: { type: "string", nullable: true },
+            },
           },
         },
       },
@@ -2268,7 +2424,7 @@ const paths: JsonObject = {
       coordinatorId: "co-1",
       vehicleId: "v-1",
       routeId: "rt-1",
-      students: [{ studentId: "s-1" }],
+      students: [{ studentId: "s-1", pickupPointId: "p-1" }],
     },
     updateBodySchema: {
       type: "object",
@@ -2290,13 +2446,43 @@ const paths: JsonObject = {
           items: {
             type: "object",
             required: ["studentId"],
-            properties: { studentId: { type: "string" } },
+            properties: {
+              studentId: { type: "string" },
+              pickupPointId: { type: "string", nullable: true },
+            },
           },
         },
       },
     },
     updateExample: { startTime: "07:15" },
   }),
+  "/api/organization/trips/{id}/track": {
+    get: {
+      tags: ["Organization / Trips"],
+      summary: "Live pickup-point track for a trip (read-only)",
+      parameters: [pathParam("id", "Trip UUID (trip.id)")],
+      responses: {
+        ...okResponse(envelope(ref("TripTrackResponse"), examples.tripTrack)),
+        ...errorResponses([401, 403, 404, 409]),
+      },
+    },
+  },
+  "/api/organization/trips/{id}/alerts": {
+    get: {
+      tags: ["Organization / Trips"],
+      summary: "Read-only alert log for a trip (newest first)",
+      parameters: [
+        pathParam("id", "Trip UUID (trip.id)"),
+        queryParam("pickupPointId", { type: "string" }, "Filter by pickupPointId"),
+      ],
+      responses: {
+        ...okResponse(
+          envelope({ type: "array", items: ref("TripAlertItem") }, [examples.tripAlert])
+        ),
+        ...errorResponses([401, 403, 404]),
+      },
+    },
+  },
   "/api/organization/zones": {
     get: {
       tags: ["Organization / Zones"],
@@ -2463,10 +2649,37 @@ const paths: JsonObject = {
       },
     },
   },
+  "/api/drivers/trips/{id}/track": {
+    get: {
+      tags: ["Driver App / Trips"],
+      summary: "Get live pickup-point track for a trip run",
+      parameters: [pathParam("id", "Trip run UUID (trip_run.id)")],
+      responses: {
+        ...okResponse(envelope(ref("TripTrackResponse"), examples.tripTrack)),
+        ...errorResponses([401, 403, 404, 409]),
+      },
+    },
+  },
+  "/api/drivers/trips/{id}/alerts": {
+    get: {
+      tags: ["Driver App / Trips"],
+      summary: "List stored alerts for a trip run (newest first)",
+      parameters: [
+        pathParam("id", "Trip run UUID (trip_run.id)"),
+        queryParam("pickupPointId", { type: "string" }, "Filter by pickupPointId"),
+      ],
+      responses: {
+        ...okResponse(
+          envelope({ type: "array", items: ref("TripAlertItem") }, [examples.tripAlert])
+        ),
+        ...errorResponses([401, 403, 404]),
+      },
+    },
+  },
   "/api/drivers/trip/start": {
     post: {
       tags: ["Driver App / Trips"],
-      summary: "Start a trip run (notStarted -> inProgress)",
+      summary: "Start a trip run (notStarted -> inProgress, sets stop 1 approaching)",
       
       requestBody: jsonBody(
         {
@@ -2482,8 +2695,51 @@ const paths: JsonObject = {
             id: "run-1",
             status: "inProgress",
             startedAt: "2026-12-01T05:01:00Z",
+            currentPickupPointId: "p-1",
           })
         ),
+        ...errorResponses([400, 401, 403, 404, 409]),
+      },
+    },
+  },
+  "/api/drivers/trip/pickup-point/arrive": {
+    post: {
+      tags: ["Driver App / Trips"],
+      summary: "Check in arrived at current approaching pickup point",
+      requestBody: jsonBody(
+        {
+          type: "object",
+          required: ["tripId", "pickupPointId"],
+          properties: {
+            tripId: { type: "string", description: "trip_run.id" },
+            pickupPointId: { type: "string" },
+          },
+        },
+        { tripId: "run-1", pickupPointId: "p-2" }
+      ),
+      responses: {
+        ...okResponse(envelope(ref("PickupPointArriveResponse"), examples.arriveResponse)),
+        ...errorResponses([400, 401, 403, 404, 409]),
+      },
+    },
+  },
+  "/api/drivers/trip/pickup-point/complete": {
+    post: {
+      tags: ["Driver App / Trips"],
+      summary: "Complete current arrived pickup point and advance next stop to approaching",
+      requestBody: jsonBody(
+        {
+          type: "object",
+          required: ["tripId", "pickupPointId"],
+          properties: {
+            tripId: { type: "string", description: "trip_run.id" },
+            pickupPointId: { type: "string" },
+          },
+        },
+        { tripId: "run-1", pickupPointId: "p-2" }
+      ),
+      responses: {
+        ...okResponse(envelope(ref("PickupPointCompleteResponse"), examples.completeResponse)),
         ...errorResponses([400, 401, 403, 404, 409]),
       },
     },
@@ -2536,7 +2792,7 @@ const openApiDoc: JsonObject = {
   openapi: "3.0.3",
   info: {
     title: "Kidsero API",
-    version: "1.1.0",
+    version: "1.2.0",
     description: "Multi-tenant school-bus and trip management backend API.",
   },
   servers: [

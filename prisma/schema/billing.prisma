@@ -1,0 +1,23 @@
+model Invoice {
+  id               String       @id @default(uuid())
+  organizationId   String       @map("organization_id")
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invoiceNum       String       @unique @map("invoice_num")
+  startDate        String       @map("start_date")
+  endDate          String       @map("end_date")
+  paidStatus       PaidStatus   @default(unpaid) @map("paid_status")
+  totalStudents    Int          @map("total_students")
+  totalVehicles    Int          @map("total_vehicles")
+  pricePerStudent  Decimal      @map("price_per_student") @db.Decimal(10, 2)
+  pricePerVehicle  Decimal      @map("price_per_vehicle") @db.Decimal(10, 2)
+  freeStudentLimit Int          @map("free_student_limit")
+  freeVehicleLimit Int          @map("free_vehicle_limit")
+  cash             Decimal      @db.Decimal(10, 2)
+  remainingCash    Decimal      @map("remaining_cash") @db.Decimal(10, 2)
+  createdAt        DateTime     @default(now()) @map("created_at")
+  updatedAt        DateTime     @updatedAt @map("updated_at")
+
+  @@index([organizationId])
+  @@index([organizationId, startDate, endDate])
+  @@map("invoices")
+}

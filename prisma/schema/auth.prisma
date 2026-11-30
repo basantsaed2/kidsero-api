@@ -1,0 +1,10 @@
+model RevokedToken {
+  id        String     @id @default(uuid())
+  jti       String     @unique
+  panel     TokenPanel
+  expiresAt DateTime   @map("expires_at")
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  @@index([expiresAt])
+  @@map("revoked_tokens")
+}

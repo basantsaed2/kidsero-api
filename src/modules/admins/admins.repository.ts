@@ -1,7 +1,8 @@
+import { PrismaClient } from "@prisma/client";
 import { prisma, forTenant } from "../../prisma/client";
 
-function getDb(organizationId: string | null) {
-  return organizationId ? forTenant(organizationId) : prisma;
+function getDb(organizationId: string | null): PrismaClient {
+  return (organizationId ? forTenant(organizationId) : prisma) as unknown as PrismaClient;
 }
 
 export const adminsRepository = {

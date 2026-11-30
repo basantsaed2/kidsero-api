@@ -1,0 +1,59 @@
+enum EntityStatus {
+  active
+  inActive
+}
+
+enum RideType {
+  morning
+  afternoon
+}
+
+enum Frequency {
+  once
+  repeat
+}
+
+enum RepeatType {
+  limited
+  unlimited
+}
+
+enum TripStatus {
+  notStarted
+  inProgress
+  finished
+  canceled
+}
+
+enum PaidStatus {
+  paid
+  unpaid
+}
+
+enum ZoneType {
+  circle
+  polygon
+}
+
+enum PickupPointStatus {
+  pending
+  approaching
+  arrived
+  completed
+}
+
+enum AlertType {
+  approaching
+  arrived
+}
+
+enum DriverType {
+  driver
+  coordinator
+}
+
+enum TokenPanel {
+  superadmin
+  organization
+  driver
+}

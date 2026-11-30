@@ -12,7 +12,8 @@ describe("Phase 9: Driver App", () => {
   const origFindDetail = driverAppRepository.findRunDetailForUser;
   const origFindBasic = driverAppRepository.findRunBasicForUser;
   const origFindInProgress = driverAppRepository.findUserInProgressRun;
-  const origTransition = driverAppRepository.transitionRunStatus;
+  const origStartTx = driverAppRepository.startRunTransaction;
+  const origEndTx = driverAppRepository.endRunTransaction;
   const origFindHistory = driverAppRepository.findHistoryRunsForUser;
 
   afterEach(() => {
@@ -22,7 +23,8 @@ describe("Phase 9: Driver App", () => {
     driverAppRepository.findRunDetailForUser = origFindDetail;
     driverAppRepository.findRunBasicForUser = origFindBasic;
     driverAppRepository.findUserInProgressRun = origFindInProgress;
-    driverAppRepository.transitionRunStatus = origTransition;
+    driverAppRepository.startRunTransaction = origStartTx;
+    driverAppRepository.endRunTransaction = origEndTx;
     driverAppRepository.findHistoryRunsForUser = origFindHistory;
   });
 
@@ -100,7 +102,10 @@ describe("Phase 9: Driver App", () => {
 
     // 3. Start fails with 409 if conditional update count === 0 (concurrent start)
     driverAppRepository.findUserInProgressRun = (async () => null) as unknown as typeof driverAppRepository.findUserInProgressRun;
-    driverAppRepository.transitionRunStatus = async () => 0;
+    driverAppRepository.startRunTransaction = async () => ({
+      started: false,
+      currentPickupPointId: null,
+    });
 
     await assert.rejects(
       () => driverAppService.startTrip("org-1", "drv-1", "run-1"),
@@ -108,9 +113,13 @@ describe("Phase 9: Driver App", () => {
     );
 
     // 4. Successful start -> inProgress
-    driverAppRepository.transitionRunStatus = async () => 1;
+    driverAppRepository.startRunTransaction = async () => ({
+      started: true,
+      currentPickupPointId: "pp-1",
+    });
     const started = await driverAppService.startTrip("org-1", "drv-1", "run-1");
     assert.equal(started.status, "inProgress");
+    assert.equal(started.currentPickupPointId, "pp-1");
     assert.ok(started.startedAt);
 
     // 5. End fails with 409 if not inProgress
@@ -129,7 +138,7 @@ describe("Phase 9: Driver App", () => {
       id: "run-1",
       status: "inProgress",
     })) as unknown as typeof driverAppRepository.findRunBasicForUser;
-    driverAppRepository.transitionRunStatus = async () => 1;
+    driverAppRepository.endRunTransaction = async () => 1;
 
     const ended = await driverAppService.endTrip("org-1", "drv-1", "run-1");
     assert.equal(ended.status, "finished");

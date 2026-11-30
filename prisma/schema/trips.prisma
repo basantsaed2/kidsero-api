@@ -1,0 +1,132 @@
+model Trip {
+  id             String        @id @default(uuid())
+  organizationId String        @map("organization_id")
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rideName       String        @map("ride_name")
+  rideNameAr     String?       @map("ride_name_ar")
+  rideType       RideType      @map("ride_type")
+  frequency      Frequency
+  repeatType     RepeatType?   @map("repeat_type")
+  startDate      String        @map("start_date")
+  endDate        String?       @map("end_date")
+  startTime      String        @map("start_time")
+  isCanceled     Boolean       @default(false) @map("is_canceled")
+  driverId       String        @map("driver_id")
+  driver         Driver        @relation("TripDriver", fields: [driverId], references: [id], onDelete: Restrict)
+  coordinatorId  String?       @map("coordinator_id")
+  coordinator    Driver?       @relation("TripCoordinator", fields: [coordinatorId], references: [id], onDelete: SetNull)
+  vehicleId      String        @map("vehicle_id")
+  vehicle        Vehicle       @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  routeId        String        @map("route_id")
+  route          Route         @relation(fields: [routeId], references: [id], onDelete: Restrict)
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+  students       TripStudent[]
+  runs           TripRun[]
+  alerts         TripAlert[]
+
+  @@index([organizationId])
+  @@index([organizationId, rideType])
+  @@index([organizationId, startDate])
+  @@index([driverId])
+  @@index([coordinatorId])
+  @@index([vehicleId])
+  @@index([routeId])
+  @@map("trips")
+}
+
+model TripStudent {
+  id            String       @id @default(uuid())
+  tripId        String       @map("trip_id")
+  trip          Trip         @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  studentId     String       @map("student_id")
+  student       Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  pickupPointId String?      @map("pickup_point_id")
+  pickupPoint   PickupPoint? @relation(fields: [pickupPointId], references: [id], onDelete: SetNull)
+
+  @@unique([tripId, studentId])
+  @@index([studentId])
+  @@index([pickupPointId])
+  @@map("trip_students")
+}
+
+model TripRun {
+  id             String       @id @default(uuid())
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  tripId         String       @map("trip_id")
+  trip           Trip         @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  date           String
+  status         TripStatus   @default(notStarted)
+  driverId       String       @map("driver_id")
+  driver         Driver       @relation("RunDriver", fields: [driverId], references: [id], onDelete: Restrict)
+  coordinatorId  String?      @map("coordinator_id")
+  coordinator    Driver?      @relation("RunCoordinator", fields: [coordinatorId], references: [id], onDelete: SetNull)
+  startedAt      DateTime?    @map("started_at")
+  endedAt        DateTime?    @map("ended_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  pickupPoints TripRunPickupPoint[]
+  alerts       TripAlert[]
+
+  @@unique([tripId, date])
+  @@index([organizationId])
+  @@index([driverId])
+  @@index([coordinatorId])
+  @@index([date, status])
+  @@map("trip_runs")
+}
+
+// ── Pickup-point tracking (v1.2) ────────────────────────────────────────────
+
+/// Snapshot of one route stop captured when a trip run is started.
+/// Mutations to the route after the run starts never change these rows.
+model TripRunPickupPoint {
+  id            String            @id @default(uuid())
+  runId         String            @map("run_id")
+  run           TripRun           @relation(fields: [runId], references: [id], onDelete: Cascade)
+  pickupPointId String            @map("pickup_point_id")
+  pickupPoint   PickupPoint       @relation(fields: [pickupPointId], references: [id], onDelete: Restrict)
+  order         Int
+  status        PickupPointStatus @default(pending)
+  arrivedAt     DateTime?         @map("arrived_at")
+  completedAt   DateTime?         @map("completed_at")
+
+  @@unique([runId, pickupPointId])
+  @@unique([runId, order])
+  @@index([runId, status])
+  @@map("trip_run_pickup_points")
+}
+
+/// Parent-app alert stored when a stop becomes approaching or arrived.
+/// Stored only; not sent in this release.
+model TripAlert {
+  id            String      @id @default(uuid())
+  runId         String      @map("run_id")
+  run           TripRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  tripId        String      @map("trip_id")
+  trip          Trip        @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  pickupPointId String      @map("pickup_point_id")
+  pickupPoint   PickupPoint @relation(fields: [pickupPointId], references: [id], onDelete: Restrict)
+  alertType     AlertType   @map("alert_type")
+  createdAt     DateTime    @default(now()) @map("created_at")
+
+  students TripAlertStudent[]
+
+  @@index([runId, createdAt])
+  @@map("trip_alerts")
+}
+
+/// Snapshot of students assigned to a stop at the moment the alert is created.
+model TripAlertStudent {
+  id        String    @id @default(uuid())
+  alertId   String    @map("alert_id")
+  alert     TripAlert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  studentId String    @map("student_id")
+  student   Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([alertId, studentId])
+  @@index([alertId])
+  @@map("trip_alert_students")
+}

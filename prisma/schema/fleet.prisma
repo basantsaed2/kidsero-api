@@ -1,0 +1,47 @@
+model Vehicle {
+  id                String       @id @default(uuid())
+  organizationId    String       @map("organization_id")
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  busNum            String       @map("bus_num")
+  plateNum          String       @map("plate_num")
+  maxSeats          Int          @map("max_seats")
+  licenseImage      String       @map("license_image")
+  licenseExpiryDate String       @map("license_expiry_date")
+  vehicleTypeId     String       @map("vehicle_type_id")
+  vehicleType       VehicleType  @relation(fields: [vehicleTypeId], references: [id], onDelete: Restrict)
+  busImage          String?      @map("bus_image")
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+  trips             Trip[]
+
+  @@unique([organizationId, plateNum])
+  @@index([organizationId])
+  @@index([vehicleTypeId])
+  @@map("vehicles")
+}
+
+model Driver {
+  id                String       @id @default(uuid())
+  organizationId    String       @map("organization_id")
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  type              DriverType
+  name              String
+  phone             String       @unique
+  password          String
+  nationalId        String       @map("national_id")
+  licenseExpiryDate String?      @map("license_expiry_date")
+  licenseImage      String?      @map("license_image")
+  driverImage       String?      @map("driver_image")
+  nationalIdImage   String?      @map("national_id_image")
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+
+  driverTrips      Trip[]    @relation("TripDriver")
+  coordinatorTrips Trip[]    @relation("TripCoordinator")
+  driverRuns       TripRun[] @relation("RunDriver")
+  coordinatorRuns  TripRun[] @relation("RunCoordinator")
+
+  @@index([organizationId])
+  @@index([organizationId, type])
+  @@map("drivers")
+}
