@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { handleTenantOperation } from "./tenant.extension";
+import { handleTenantOperation } from "../../src/prisma/tenant.extension";
 
 describe("tenantExtension (handleTenantOperation)", () => {
   const tokenOrgId = "org-token-123";

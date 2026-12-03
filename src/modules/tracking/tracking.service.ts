@@ -19,6 +19,7 @@ import { getTodayDate } from "../trips/trip-dates";
 import { trackingRepository } from "./tracking.repository";
 import { prisma } from "../../prisma/client";
 import { createParentNotifications } from "../parents/parent-notifications";
+import { kickPushDispatch } from "../parents/push-dispatcher";
 
 export const trackingService = {
   /**
@@ -128,6 +129,9 @@ export const trackingService = {
       });
     });
 
+    // Push delivery runs after the commit and can never fail this check-in.
+    kickPushDispatch();
+
     return {
       tripId: runId,
       pickupPointId,
@@ -194,6 +198,9 @@ export const trackingService = {
 
       return { nextStop: next, alertId: createdAlertId };
     });
+
+    // Push delivery runs after the commit and can never fail this check-in.
+    kickPushDispatch();
 
     return {
       tripId: runId,

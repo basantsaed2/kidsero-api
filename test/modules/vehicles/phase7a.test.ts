@@ -1,18 +1,18 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { Prisma } from "@prisma/client";
-import { fileStorage } from "../../core/utils/file-storage";
-import { ConflictError, NotFoundError } from "../../core/errors/app-error";
-import { vehiclesService } from "./vehicles.service";
-import { vehiclesRepository } from "./vehicles.repository";
-import { driversService } from "../drivers/drivers.service";
-import { driversRepository } from "../drivers/drivers.repository";
+import { fileStorage } from "../../../src/core/utils/file-storage";
+import { ConflictError, NotFoundError } from "../../../src/core/errors/app-error";
+import { vehiclesService } from "../../../src/modules/vehicles/vehicles.service";
+import { vehiclesRepository } from "../../../src/modules/vehicles/vehicles.repository";
+import { driversService } from "../../../src/modules/drivers/drivers.service";
+import { driversRepository } from "../../../src/modules/drivers/drivers.repository";
 import {
   formatStudentCode,
   parseNextStudentSequence,
   studentsService,
-} from "../students/students.service";
-import { studentsRepository } from "../students/students.repository";
+} from "../../../src/modules/students/students.service";
+import { studentsRepository } from "../../../src/modules/students/students.repository";
 
 const TINY_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";

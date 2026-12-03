@@ -1,6 +1,8 @@
 import "dotenv/config";
 import { z } from "zod";
 
+const emptyToUndefined = (v: unknown) => (v === "" ? undefined : v);
+
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   JWT_SECRET: z.string().min(8, "JWT_SECRET must be at least 8 characters"),
@@ -10,6 +12,14 @@ const envSchema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   CORS_ORIGINS: z.string().optional().default(""),
   TRUST_PROXY: z.string().optional().default(""),
+  // ── Parent push (FCM, extension not in contract v2) ──
+  FIREBASE_SERVICE_ACCOUNT_PATH: z.string().optional().default("secrets/firebase-service-account.json"),
+  FIREBASE_SERVICE_ACCOUNT_JSON: z.string().optional().default(""),
+  /** Unset → enabled only when credentials load. */
+  FCM_ENABLED: z.preprocess(emptyToUndefined, z.enum(["true", "false"]).optional()),
+  FCM_DRY_RUN: z.preprocess(emptyToUndefined, z.enum(["true", "false"]).optional().default("false")),
+  PUSH_WORKER_INTERVAL_MS: z.coerce.number().int().min(1000).default(30000),
+  PUSH_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(3),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -44,4 +54,7 @@ export const env = {
   ...parsed.data,
   BASE_URL: parsed.data.BASE_URL.replace(/\/+$/, ""),
   corsOrigins,
+  fcmEnabledSetting:
+    parsed.data.FCM_ENABLED === undefined ? ("auto" as const) : parsed.data.FCM_ENABLED === "true",
+  fcmDryRun: parsed.data.FCM_DRY_RUN === "true",
 };

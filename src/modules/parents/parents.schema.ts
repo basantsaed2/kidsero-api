@@ -5,19 +5,63 @@ const studentCodesSchema = z
   .array(z.string().trim().min(1, "Student code cannot be empty"))
   .min(1, "At least one student code is required");
 
-/** POST /api/parents/signup (contract v2 §4.1). */
-export const parentSignupSchema = z.object({
-  name: z.string().trim().min(1, "Name is required"),
-  phone: z.string().trim().min(1, "Phone is required"),
-  password: z.string().min(6, "Password must be at least 6 characters"),
-  studentCodes: studentCodesSchema,
+// ── Device keys (extension, not in contract v2) ──
+export const devicePlatformSchema = z.enum(["android", "ios"]);
+export const deviceLanguageSchema = z.enum(["ar", "en"]);
+const fcmTokenSchema = z.string().trim().min(1, "fcmToken cannot be empty").max(512, "fcmToken is too long");
+
+/** Optional device keys on login/signup: fcmToken requires platform. */
+const optionalDeviceFields = {
+  fcmToken: fcmTokenSchema.optional(),
+  platform: devicePlatformSchema.optional(),
+  language: deviceLanguageSchema.optional(),
+};
+
+function requirePlatformWithToken(
+  v: { fcmToken?: string | undefined; platform?: string | undefined },
+  ctx: z.RefinementCtx
+) {
+  if (v.fcmToken && !v.platform) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["platform"],
+      message: "platform is required when fcmToken is sent",
+    });
+  }
+}
+
+/** POST /api/parents/signup (contract v2 §4.1 + optional device keys). */
+export const parentSignupSchema = z
+  .object({
+    name: z.string().trim().min(1, "Name is required"),
+    phone: z.string().trim().min(1, "Phone is required"),
+    password: z.string().min(6, "Password must be at least 6 characters"),
+    studentCodes: studentCodesSchema,
+    ...optionalDeviceFields,
+  })
+  .superRefine(requirePlatformWithToken);
+
+/** POST /api/parents/login (contract v2 §4.2 + optional device keys). */
+export const parentLoginSchema = z
+  .object({
+    phone: z.string().trim().min(1, "Phone is required"),
+    password: z.string().min(1, "Password is required"),
+    ...optionalDeviceFields,
+  })
+  .superRefine(requirePlatformWithToken);
+
+/** PUT /api/parents/devices (extension, not in contract v2). */
+export const registerDeviceSchema = z.object({
+  token: fcmTokenSchema,
+  platform: devicePlatformSchema,
+  language: deviceLanguageSchema.optional(),
 });
 
-/** POST /api/parents/login (contract v2 §4.2). */
-export const parentLoginSchema = z.object({
-  phone: z.string().trim().min(1, "Phone is required"),
-  password: z.string().min(1, "Password is required"),
-});
+/** POST /api/parents/logout: no body, or { fcmToken } to remove that device. */
+export const parentLogoutSchema = z.preprocess(
+  (v) => (v === undefined || v === null ? {} : v),
+  z.object({ fcmToken: fcmTokenSchema.optional() })
+);
 
 /** PUT /api/parents/profile (contract v2 §4.3). */
 export const updateParentProfileSchema = z.object({
@@ -43,3 +87,15 @@ export type ParentSignupInput = z.infer<typeof parentSignupSchema>;
 export type ParentLoginInput = z.infer<typeof parentLoginSchema>;
 export type UpdateParentProfileInput = z.infer<typeof updateParentProfileSchema>;
 export type AddChildrenInput = z.infer<typeof addChildrenSchema>;
+export type RegisterDeviceInput = z.infer<typeof registerDeviceSchema>;
+export type ParentLogoutInput = z.infer<typeof parentLogoutSchema>;
+
+/** Device to register from login/signup, or null when no fcmToken was sent. */
+export function deviceFromAuthInput(input: {
+  fcmToken?: string | undefined;
+  platform?: "android" | "ios" | undefined;
+  language?: "ar" | "en" | undefined;
+}): { token: string; platform: "android" | "ios"; language: "ar" | "en" } | null {
+  if (!input.fcmToken || !input.platform) return null;
+  return { token: input.fcmToken, platform: input.platform, language: input.language ?? "ar" };
+}

@@ -2,12 +2,12 @@ import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
-import { env } from "../../config/env";
-import { prisma } from "../../prisma/client";
-import { authenticate } from "./auth.middleware";
-import { requirePanel } from "./panel.middleware";
-import { can } from "./permissions.middleware";
-import { errorHandler } from "./error.middleware";
+import { env } from "../../../src/config/env";
+import { prisma } from "../../../src/prisma/client";
+import { authenticate } from "../../../src/core/middlewares/auth.middleware";
+import { requirePanel } from "../../../src/core/middlewares/panel.middleware";
+import { can } from "../../../src/core/middlewares/permissions.middleware";
+import { errorHandler } from "../../../src/core/middlewares/error.middleware";
 
 function createMockRes() {
   const res: {

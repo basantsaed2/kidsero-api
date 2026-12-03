@@ -126,6 +126,32 @@ const securedOrg = [{ orgAuth: [] }];
 const securedDriver = [{ driverAuth: [] }];
 const securedParent = [{ parentAuth: [] }];
 
+/** FCM token (extension, not in contract v2). */
+const fcmTokenProperty: JsonObject = { type: "string", minLength: 1, maxLength: 512 };
+
+/** Optional device keys on parent login/signup (extension, not in contract v2). */
+const parentDeviceAuthProperties: JsonObject = {
+  fcmToken: {
+    ...fcmTokenProperty,
+    "x-extension": true,
+    description:
+      "Not in contract v2. Optional FCM token; registered after the account is verified (login) or created (signup). Requires platform.",
+  },
+  platform: {
+    type: "string",
+    enum: ["android", "ios"],
+    "x-extension": true,
+    description: "Not in contract v2. Required when fcmToken is sent (400 on field platform otherwise).",
+  },
+  language: {
+    type: "string",
+    enum: ["ar", "en"],
+    default: "ar",
+    "x-extension": true,
+    description: "Not in contract v2. Push text language; defaults to ar.",
+  },
+};
+
 function securityForPath(p: string) {
   if (p.startsWith("/api/superadmin")) return securedSuperAdmin;
   if (p.startsWith("/api/organization")) return securedOrg;
@@ -3107,6 +3133,7 @@ const paths: JsonObject = {
             phone: { type: "string", description: "Unique among parents" },
             password: { type: "string", minLength: 6 },
             studentCodes: { type: "array", minItems: 1, items: { type: "string" } },
+            ...parentDeviceAuthProperties,
           },
         },
         { name: "Hassan", phone: "+201222222222", password: "123456", studentCodes: ["STU-0001"] }
@@ -3131,6 +3158,7 @@ const paths: JsonObject = {
           properties: {
             phone: { type: "string" },
             password: { type: "string", minLength: 1 },
+            ...parentDeviceAuthProperties,
           },
         },
         { phone: "+201222222222", password: "123456" }
@@ -3147,9 +3175,53 @@ const paths: JsonObject = {
     post: {
       tags: ["Parent App / Auth"],
       summary: "Logout parent (revokes token jti)",
+      requestBody: {
+        required: false,
+        content: {
+          "application/json": {
+            schema: {
+              type: "object",
+              properties: {
+                fcmToken: {
+                  ...fcmTokenProperty,
+                  "x-extension": true,
+                  description:
+                    "Not in contract v2. Optional: deletes this parent's device with this FCM token, so the phone stops receiving pushes.",
+                },
+              },
+            },
+            example: { fcmToken: "dGhpcyBpcyBhbiBGQ00gdG9rZW4..." },
+          },
+        },
+      },
       responses: {
         ...okResponse(envelope({ type: "object" }, {})),
         ...errorResponses([401, 403]),
+      },
+    },
+  },
+  "/api/parents/devices": {
+    put: {
+      tags: ["Parent App / Devices"],
+      summary: "Register or refresh this phone's FCM token (extension)",
+      description:
+        "Not in contract v2. Upsert by token: a new token is created; an existing token is refreshed and moved to the calling parent (one phone, one account). Call it whenever Firebase rotates the token. language defaults to ar on create and is kept when omitted on update.",
+      "x-extension": true,
+      requestBody: jsonBody(
+        {
+          type: "object",
+          required: ["token", "platform"],
+          properties: {
+            token: fcmTokenProperty,
+            platform: { type: "string", enum: ["android", "ios"] },
+            language: { type: "string", enum: ["ar", "en"], description: "Push text language" },
+          },
+        },
+        { token: "dGhpcyBpcyBhbiBGQ00gdG9rZW4...", platform: "android", language: "ar" }
+      ),
+      responses: {
+        ...okResponse(envelope({ type: "object" }, {})),
+        ...errorResponses([400, 401, 403]),
       },
     },
   },

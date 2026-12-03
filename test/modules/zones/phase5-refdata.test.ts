@@ -1,16 +1,16 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_SETTINGS } from "../../config/constants";
+import { DEFAULT_SETTINGS } from "../../../src/config/constants";
 import {
   BadRequestError,
   ConflictError,
   ForbiddenError,
   NotFoundError,
-} from "../../core/errors/app-error";
-import { settingsService } from "../settings/settings.service";
-import { settingsRepository } from "../settings/settings.repository";
-import { zonesService } from "./zones.service";
-import { zonesRepository } from "./zones.repository";
+} from "../../../src/core/errors/app-error";
+import { settingsService } from "../../../src/modules/settings/settings.service";
+import { settingsRepository } from "../../../src/modules/settings/settings.repository";
+import { zonesService } from "../../../src/modules/zones/zones.service";
+import { zonesRepository } from "../../../src/modules/zones/zones.repository";
 
 describe("Phase 5: Settings singleton & Zone validation/scoping", () => {
   const origSettingsFind = settingsRepository.findSingleton;

@@ -15558,6 +15558,32 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "fcmToken": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "x-extension": true,
+                    "description": "Not in contract v2. Optional FCM token; registered after the account is verified (login) or created (signup). Requires platform."
+                  },
+                  "platform": {
+                    "type": "string",
+                    "enum": [
+                      "android",
+                      "ios"
+                    ],
+                    "x-extension": true,
+                    "description": "Not in contract v2. Required when fcmToken is sent (400 on field platform otherwise)."
+                  },
+                  "language": {
+                    "type": "string",
+                    "enum": [
+                      "ar",
+                      "en"
+                    ],
+                    "default": "ar",
+                    "x-extension": true,
+                    "description": "Not in contract v2. Push text language; defaults to ar."
                   }
                 }
               },
@@ -15655,6 +15681,32 @@
                   "password": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "fcmToken": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "x-extension": true,
+                    "description": "Not in contract v2. Optional FCM token; registered after the account is verified (login) or created (signup). Requires platform."
+                  },
+                  "platform": {
+                    "type": "string",
+                    "enum": [
+                      "android",
+                      "ios"
+                    ],
+                    "x-extension": true,
+                    "description": "Not in contract v2. Required when fcmToken is sent (400 on field platform otherwise)."
+                  },
+                  "language": {
+                    "type": "string",
+                    "enum": [
+                      "ar",
+                      "en"
+                    ],
+                    "default": "ar",
+                    "x-extension": true,
+                    "description": "Not in contract v2. Push text language; defaults to ar."
                   }
                 }
               },
@@ -15730,6 +15782,28 @@
           "Parent App / Auth"
         ],
         "summary": "Logout parent (revokes token jti)",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fcmToken": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "x-extension": true,
+                    "description": "Not in contract v2. Optional: deletes this parent's device with this FCM token, so the phone stops receiving pushes."
+                  }
+                }
+              },
+              "example": {
+                "fcmToken": "dGhpcyBpcyBhbiBGQ00gdG9rZW4..."
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -15754,6 +15828,121 @@
                     "message": "success",
                     "data": {}
                   }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "parentAuth": []
+          }
+        ]
+      }
+    },
+    "/api/parents/devices": {
+      "put": {
+        "tags": [
+          "Parent App / Devices"
+        ],
+        "summary": "Register or refresh this phone's FCM token (extension)",
+        "description": "Not in contract v2. Upsert by token: a new token is created; an existing token is refreshed and moved to the calling parent (one phone, one account). Call it whenever Firebase rotates the token. language defaults to ar on create and is kept when omitted on update.",
+        "x-extension": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token",
+                  "platform"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  },
+                  "platform": {
+                    "type": "string",
+                    "enum": [
+                      "android",
+                      "ios"
+                    ]
+                  },
+                  "language": {
+                    "type": "string",
+                    "enum": [
+                      "ar",
+                      "en"
+                    ],
+                    "description": "Push text language"
+                  }
+                }
+              },
+              "example": {
+                "token": "dGhpcyBpcyBhbiBGQ00gdG9rZW4...",
+                "platform": "android",
+                "language": "ar"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "type": "object"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {}
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }

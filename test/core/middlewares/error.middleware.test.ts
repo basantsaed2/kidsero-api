@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { Request, Response } from "express";
-import { errorHandler } from "./error.middleware";
+import { errorHandler } from "../../../src/core/middlewares/error.middleware";
 
 function createMockRes() {
   const res: { statusCode: number; body: unknown; status: (c: number) => unknown; json: (b: unknown) => unknown } = {

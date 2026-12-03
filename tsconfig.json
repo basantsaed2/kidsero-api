@@ -1,11 +1,11 @@
 {
   "compilerOptions": {
-    "rootDir": "src",
-    "outDir": "dist",
     "module": "node16",
     "moduleResolution": "node16",
     "target": "es2022",
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "sourceMap": true,
     "declaration": true,
     "declarationMap": true,
@@ -18,6 +18,13 @@
     "esModuleInterop": true,
     "resolveJsonModule": true
   },
-  "include": ["src/**/*"],
-  "exclude": ["node_modules", "dist"]
+  "include": [
+    "src/**/*",
+    "test/**/*",
+    "scripts/**/*"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist"
+  ]
 }

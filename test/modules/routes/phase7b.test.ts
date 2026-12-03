@@ -1,10 +1,10 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { BadRequestError, ConflictError, NotFoundError } from "../../core/errors/app-error";
-import { pickupPointsService } from "../pickup-points/pickup-points.service";
-import { pickupPointsRepository } from "../pickup-points/pickup-points.repository";
-import { routesService } from "./routes.service";
-import { routesRepository } from "./routes.repository";
+import { BadRequestError, ConflictError, NotFoundError } from "../../../src/core/errors/app-error";
+import { pickupPointsService } from "../../../src/modules/pickup-points/pickup-points.service";
+import { pickupPointsRepository } from "../../../src/modules/pickup-points/pickup-points.repository";
+import { routesService } from "../../../src/modules/routes/routes.service";
+import { routesRepository } from "../../../src/modules/routes/routes.repository";
 
 describe("Phase 7B: Pickup Points & Routes", () => {
   const origPpFindById = pickupPointsRepository.findById;

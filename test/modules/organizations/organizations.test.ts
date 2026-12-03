@@ -3,20 +3,20 @@ import assert from "node:assert/strict";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { NextFunction, Request, Response } from "express";
-import { env } from "../../config/env";
-import { prisma } from "../../prisma/client";
-import { fileStorage } from "../../core/utils/file-storage";
+import { env } from "../../../src/config/env";
+import { prisma } from "../../../src/prisma/client";
+import { fileStorage } from "../../../src/core/utils/file-storage";
 import {
   BadRequestError,
   ConflictError,
   ForbiddenError,
   UnauthorizedError,
-} from "../../core/errors/app-error";
-import { authenticate } from "../../core/middlewares/auth.middleware";
-import { authService } from "../auth/auth.service";
-import { authRepository } from "../auth/auth.repository";
-import { organizationsService } from "./organizations.service";
-import { organizationsRepository } from "./organizations.repository";
+} from "../../../src/core/errors/app-error";
+import { authenticate } from "../../../src/core/middlewares/auth.middleware";
+import { authService } from "../../../src/modules/auth/auth.service";
+import { authRepository } from "../../../src/modules/auth/auth.repository";
+import { organizationsService } from "../../../src/modules/organizations/organizations.service";
+import { organizationsRepository } from "../../../src/modules/organizations/organizations.repository";
 
 const TINY_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";

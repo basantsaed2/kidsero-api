@@ -6,8 +6,10 @@
  * are conditional updates (WHERE status = expected), so a retried request
  * fails with 409 before reaching this code and can never duplicate rows.
  *
- * Nothing is pushed anywhere: rows are only stored and read through
- * GET /api/parents/notifications.
+ * The rows are read through GET /api/parents/notifications. For push delivery
+ * (extension, not in contract v2) one parent_push_deliveries outbox row per
+ * device of the parent is created in the SAME transaction; the push
+ * dispatcher sends them after the commit, so FCM never blocks a check-in.
  *
  * Rules, for each student of the trip that has a pickupPointId on this run
  * (stop order s), and for each parent linked to that student:
@@ -18,6 +20,7 @@
  *  - complete at k:     s == k         → nothing (provisional: literal contract reading)
  *                       otherwise      → stopUpdated  (pickupPointId = k's stop)
  */
+import { randomUUID } from "node:crypto";
 import { ParentAlertType, Prisma } from "@prisma/client";
 
 export type ParentNotificationEvent =
@@ -79,7 +82,8 @@ export function planParentNotifications(
  *
  * Only students that (a) are on the trip with a pickupPointId that is a stop
  * of this run and (b) are currently in the trip's organization are notified,
- * once per linked parent.
+ * once per linked parent. Each notification gets one pending push delivery
+ * per device token of that parent (none when the parent has no device).
  */
 export async function createParentNotifications(
   tx: Prisma.TransactionClient,
@@ -125,10 +129,11 @@ export async function createParentNotifications(
   }
 
   const planned = planParentNotifications(params.event, studentStops);
-  const rows: Prisma.ParentNotificationCreateManyInput[] = [];
+  const rows: Array<Prisma.ParentNotificationCreateManyInput & { id: string }> = [];
   for (const p of planned) {
     for (const parentId of parentsByStudent.get(p.studentId) ?? []) {
       rows.push({
+        id: randomUUID(),
         parentId,
         studentId: p.studentId,
         runId: params.runId,
@@ -141,5 +146,34 @@ export async function createParentNotifications(
 
   if (rows.length === 0) return 0;
   const res = await tx.parentNotification.createMany({ data: rows });
+  await createPushDeliveries(tx, rows);
+  return res.count;
+}
+
+/** Outbox rows: one pending delivery per (notification, device of its parent). */
+async function createPushDeliveries(
+  tx: Prisma.TransactionClient,
+  notifications: Array<{ id: string; parentId: string }>
+): Promise<number> {
+  const parentIds = [...new Set(notifications.map((n) => n.parentId))];
+  const devices = await tx.parentDevice.findMany({
+    where: { parentId: { in: parentIds } },
+    select: { parentId: true, token: true },
+  });
+  if (devices.length === 0) return 0;
+
+  const tokensByParent = new Map<string, string[]>();
+  for (const d of devices) {
+    tokensByParent.set(d.parentId, [...(tokensByParent.get(d.parentId) ?? []), d.token]);
+  }
+
+  const deliveries: Prisma.ParentPushDeliveryCreateManyInput[] = [];
+  for (const n of notifications) {
+    for (const token of tokensByParent.get(n.parentId) ?? []) {
+      deliveries.push({ notificationId: n.id, parentId: n.parentId, token, status: "pending" });
+    }
+  }
+  if (deliveries.length === 0) return 0;
+  const res = await tx.parentPushDelivery.createMany({ data: deliveries });
   return res.count;
 }

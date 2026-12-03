@@ -3,26 +3,26 @@ import assert from "node:assert/strict";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { NextFunction, Request, Response } from "express";
-import { env } from "../../config/env";
+import { env } from "../../../src/config/env";
 import {
   AppError,
   BadRequestError,
   ConflictError,
   NotFoundError,
   UnauthorizedError,
-} from "../../core/errors/app-error";
-import { authenticate } from "../../core/middlewares/auth.middleware";
-import { requirePanel } from "../../core/middlewares/panel.middleware";
-import { prisma } from "../../prisma/client";
-import { authRepository } from "../auth/auth.repository";
-import { authService } from "../auth/auth.service";
+} from "../../../src/core/errors/app-error";
+import { authenticate } from "../../../src/core/middlewares/auth.middleware";
+import { requirePanel } from "../../../src/core/middlewares/panel.middleware";
+import { prisma } from "../../../src/prisma/client";
+import { authRepository } from "../../../src/modules/auth/auth.repository";
+import { authService } from "../../../src/modules/auth/auth.service";
 import {
   createParentNotifications,
   planParentNotifications,
   StudentStop,
-} from "./parent-notifications";
-import { ParentTodayRun, parentsRepository } from "./parents.repository";
-import { formatHomeTrip, parentsService } from "./parents.service";
+} from "../../../src/modules/parents/parent-notifications";
+import { ParentTodayRun, parentsRepository } from "../../../src/modules/parents/parents.repository";
+import { formatHomeTrip, parentsService } from "../../../src/modules/parents/parents.service";
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -114,6 +114,9 @@ describe("Parent notification rules (contract v2 §4.7)", () => {
           ];
         },
       },
+      // No parent devices in this test → no push deliveries.
+      parentDevice: { findMany: async () => [] },
+      parentPushDelivery: { createMany: async () => ({ count: 0 }) },
       parentNotification: {
         createMany: async ({ data }: { data: Array<Record<string, unknown>> }) => {
           created.push(...data);
@@ -147,6 +150,9 @@ describe("Parent notification rules (contract v2 §4.7)", () => {
     const tx = {
       tripRunPickupPoint: { findMany: async () => [{ pickupPointId: "p1", order: 1 }] },
       tripStudent: { findMany: async () => [] },
+      // No parent devices in this test → no push deliveries.
+      parentDevice: { findMany: async () => [] },
+      parentPushDelivery: { createMany: async () => ({ count: 0 }) },
       parentNotification: {
         createMany: async () => {
           createCalled = true;

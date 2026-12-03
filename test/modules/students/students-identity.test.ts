@@ -1,10 +1,10 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { BadRequestError, ConflictError, NotFoundError } from "../../core/errors/app-error";
-import { prisma } from "../../prisma/client";
-import { studentIdentityRepository } from "./student-identity.repository";
-import { studentsRepository } from "./students.repository";
-import { studentsService } from "./students.service";
+import { BadRequestError, ConflictError, NotFoundError } from "../../../src/core/errors/app-error";
+import { prisma } from "../../../src/prisma/client";
+import { studentIdentityRepository } from "../../../src/modules/students/student-identity.repository";
+import { studentsRepository } from "../../../src/modules/students/students.repository";
+import { studentsService } from "../../../src/modules/students/students.service";
 
 const ORG = "org-1";
 

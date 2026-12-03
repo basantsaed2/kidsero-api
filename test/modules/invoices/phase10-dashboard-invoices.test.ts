@@ -1,17 +1,17 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { Prisma } from "@prisma/client";
-import { ConflictError } from "../../core/errors/app-error";
-import { getTodayDate } from "../trips/trip-dates";
+import { ConflictError } from "../../../src/core/errors/app-error";
+import { getTodayDate } from "../../../src/modules/trips/trip-dates";
 import {
   calculateInvoiceCash,
   formatInvoiceNum,
   invoicesService,
   parseNextInvoiceSequence,
-} from "./invoices.service";
-import { invoicesRepository } from "./invoices.repository";
-import { dashboardService } from "../dashboard/dashboard.service";
-import { dashboardRepository } from "../dashboard/dashboard.repository";
+} from "../../../src/modules/invoices/invoices.service";
+import { invoicesRepository } from "../../../src/modules/invoices/invoices.repository";
+import { dashboardService } from "../../../src/modules/dashboard/dashboard.service";
+import { dashboardRepository } from "../../../src/modules/dashboard/dashboard.repository";
 
 describe("Phase 10: Dashboards & Invoices", () => {
   const origFindOrgWithPlan = invoicesRepository.findOrgWithPlan;

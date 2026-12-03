@@ -12,10 +12,14 @@ import { fileStorage, replaceFileOnUpdate } from "../../core/utils/file-storage"
 import { buildPaginatedResult, parsePagination } from "../../core/utils/pagination";
 import { authService } from "../auth/auth.service";
 import { getTodayDate } from "../trips/trip-dates";
+import { prisma } from "../../prisma/client";
+import { registerParentDevice, removeParentDevice } from "./parent-devices";
 import { ParentTodayRun, parentsRepository } from "./parents.repository";
 import {
   AddChildrenInput,
+  deviceFromAuthInput,
   ParentSignupInput,
+  RegisterDeviceInput,
   UpdateParentProfileInput,
 } from "./parents.schema";
 
@@ -120,12 +124,24 @@ export const parentsService = {
         phone: input.phone,
         password,
         studentIds,
+        device: deviceFromAuthInput(input),
       });
       return authService.issueParentSession(parent);
     } catch (err) {
       if (isUniqueViolation(err)) throw phoneTakenError();
       throw err;
     }
+  },
+
+  /** PUT /devices (extension): upsert by token; moves a token from another parent. */
+  async registerDevice(parentId: string, input: RegisterDeviceInput) {
+    await registerParentDevice(prisma, parentId, input);
+    return {};
+  },
+
+  /** Logout with fcmToken (extension): deletes that device of THIS parent only. */
+  async removeDevice(parentId: string, token: string) {
+    await removeParentDevice(prisma, parentId, token);
   },
 
   async getProfile(parentId: string) {

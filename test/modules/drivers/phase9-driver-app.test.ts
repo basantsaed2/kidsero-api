@@ -1,9 +1,9 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { ConflictError, NotFoundError } from "../../core/errors/app-error";
-import { getTodayDate } from "../trips/trip-dates";
-import { driverAppService } from "./driver-app.service";
-import { driverAppRepository } from "./driver-app.repository";
+import { ConflictError, NotFoundError } from "../../../src/core/errors/app-error";
+import { getTodayDate } from "../../../src/modules/trips/trip-dates";
+import { driverAppService } from "../../../src/modules/drivers/driver-app.service";
+import { driverAppRepository } from "../../../src/modules/drivers/driver-app.repository";
 
 describe("Phase 9: Driver App", () => {
   const origFindUnlimited = driverAppRepository.findUnlimitedTripsForUser;

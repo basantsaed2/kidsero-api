@@ -4,6 +4,7 @@ import { fileStorage, replaceFileOnUpdate } from "../../core/utils/file-storage"
 import { buildPaginatedResult, parsePagination } from "../../core/utils/pagination";
 import { enumerateDateRange, getTodayDate } from "../trips/trip-dates";
 import { driverAppRepository } from "./driver-app.repository";
+import { kickPushDispatch } from "../parents/push-dispatcher";
 import { UpdateDriverProfileInput } from "./driver-app.schema";
 
 function formatProfile(driver: {
@@ -218,6 +219,9 @@ export const driverAppService = {
     if (!started) {
       throw new ConflictError("Trip cannot be started from its current status");
     }
+
+    // Push delivery runs after the commit and can never fail the start.
+    kickPushDispatch();
 
     return {
       id: runId,

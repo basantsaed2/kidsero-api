@@ -1,11 +1,11 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { SUPERADMIN_PERMISSIONS, ORGANIZATION_PERMISSIONS } from "../../config/constants";
-import { BadRequestError, ConflictError, NotFoundError } from "../../core/errors/app-error";
-import { rolesService } from "./roles.service";
-import { rolesRepository } from "./roles.repository";
-import { adminsService } from "../admins/admins.service";
-import { adminsRepository } from "../admins/admins.repository";
+import { SUPERADMIN_PERMISSIONS, ORGANIZATION_PERMISSIONS } from "../../../src/config/constants";
+import { BadRequestError, ConflictError, NotFoundError } from "../../../src/core/errors/app-error";
+import { rolesService } from "../../../src/modules/roles/roles.service";
+import { rolesRepository } from "../../../src/modules/roles/roles.repository";
+import { adminsService } from "../../../src/modules/admins/admins.service";
+import { adminsRepository } from "../../../src/modules/admins/admins.repository";
 
 describe("Phase 4: Roles & Admins scope isolation", () => {
   const origRolesFindById = rolesRepository.findById;

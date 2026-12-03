@@ -9,7 +9,9 @@ import { JwtPayload } from "../../core/middlewares/auth.middleware";
 import { authRepository } from "./auth.repository";
 import { DriverLoginInput, EmailLoginInput } from "./auth.schema";
 import type { TokenPanel } from "@prisma/client";
-import type { ParentLoginInput } from "../parents/parents.schema";
+import { deviceFromAuthInput, type ParentLoginInput } from "../parents/parents.schema";
+import { registerParentDeviceSafely } from "../parents/parent-devices";
+import { prisma } from "../../prisma/client";
 
 const INVALID_CREDENTIALS_MSG = "Invalid credentials";
 
@@ -174,6 +176,11 @@ export const authService = {
     const valid = await bcrypt.compare(input.password, parent.password);
     if (!valid) {
       throw new UnauthorizedError(INVALID_CREDENTIALS_MSG);
+    }
+    // Extension: register the device only after the credentials are verified.
+    const device = deviceFromAuthInput(input);
+    if (device) {
+      await registerParentDeviceSafely(prisma, parent.id, device);
     }
     return authService.issueParentSession(parent);
   },

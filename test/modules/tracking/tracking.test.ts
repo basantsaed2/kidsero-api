@@ -5,14 +5,14 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
-} from "../../core/errors/app-error";
-import { prisma } from "../../prisma/client";
-import { driverAppRepository } from "../drivers/driver-app.repository";
-import { driverAppService } from "../drivers/driver-app.service";
-import { tripsRepository } from "../trips/trips.repository";
-import { tripsService } from "../trips/trips.service";
-import { trackingRepository } from "./tracking.repository";
-import { trackingService } from "./tracking.service";
+} from "../../../src/core/errors/app-error";
+import { prisma } from "../../../src/prisma/client";
+import { driverAppRepository } from "../../../src/modules/drivers/driver-app.repository";
+import { driverAppService } from "../../../src/modules/drivers/driver-app.service";
+import { tripsRepository } from "../../../src/modules/trips/trips.repository";
+import { tripsService } from "../../../src/modules/trips/trips.service";
+import { trackingRepository } from "../../../src/modules/tracking/tracking.repository";
+import { trackingService } from "../../../src/modules/tracking/tracking.service";
 
 describe("v1.2 Pickup-Point Tracking", () => {
   const origTx = prisma.$transaction;
@@ -147,6 +147,9 @@ describe("v1.2 Pickup-Point Tracking", () => {
               student: { parentLinks: (parentLinks[s.studentId] ?? []).map((parentId) => ({ parentId })) },
             })),
       },
+      // No parent devices in this test → no push deliveries.
+      parentDevice: { findMany: async () => [] },
+      parentPushDelivery: { createMany: async () => ({ count: 0 }) },
       parentNotification: {
         createMany: async ({ data }: { data: typeof parentNotifications }) => {
           parentNotifications.push(...data);
@@ -325,6 +328,9 @@ describe("v1.2 Pickup-Point Tracking", () => {
           { studentId: "s-1", pickupPointId: "pp-1", student: { parentLinks: [{ parentId: "par-A" }] } },
         ],
       },
+      // No parent devices in this test → no push deliveries.
+      parentDevice: { findMany: async () => [] },
+      parentPushDelivery: { createMany: async () => ({ count: 0 }) },
       parentNotification: {
         createMany: async ({ data }: { data: unknown[] }) => {
           parentNotificationCount += data.length;

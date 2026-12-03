@@ -1,13 +1,13 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { BadRequestError, ConflictError, NotFoundError } from "../../core/errors/app-error";
+import { BadRequestError, ConflictError, NotFoundError } from "../../../src/core/errors/app-error";
 import {
   computeInitialRunDates,
   deriveTripStatus,
   tripsService,
   validateScheduleRules,
-} from "./trips.service";
-import { tripsRepository } from "./trips.repository";
+} from "../../../src/modules/trips/trips.service";
+import { tripsRepository } from "../../../src/modules/trips/trips.repository";
 
 describe("Phase 8: Trips & Trip Runs", () => {
   const origFindById = tripsRepository.findById;

@@ -7,6 +7,7 @@
  */
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../prisma/client";
+import { DeviceInput, registerParentDeviceSafely } from "./parent-devices";
 
 const childSelect = {
   id: true,
@@ -41,20 +42,31 @@ export const parentsRepository = {
     });
   },
 
-  /** Creates the parent and links the children in one transaction. */
+  /**
+   * Creates the parent, links the children and (optionally) registers the
+   * device, all in one transaction. A device failure is logged and does not
+   * block the signup.
+   */
   createWithChildren(data: {
     name: string;
     phone: string;
     password: string;
     studentIds: string[];
+    device?: DeviceInput | null;
   }) {
-    return prisma.parent.create({
-      data: {
-        name: data.name,
-        phone: data.phone,
-        password: data.password,
-        children: { create: data.studentIds.map((studentId) => ({ studentId })) },
-      },
+    return prisma.$transaction(async (tx) => {
+      const parent = await tx.parent.create({
+        data: {
+          name: data.name,
+          phone: data.phone,
+          password: data.password,
+          children: { create: data.studentIds.map((studentId) => ({ studentId })) },
+        },
+      });
+      if (data.device) {
+        await registerParentDeviceSafely(tx, parent.id, data.device);
+      }
+      return parent;
     });
   },
 

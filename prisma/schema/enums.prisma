@@ -65,3 +65,24 @@ enum TokenPanel {
   driver
   parent
 }
+
+/// Parent device platform (extension, not in contract v2).
+enum DevicePlatform {
+  android
+  ios
+}
+
+/// Push text language of a parent device (extension, not in contract v2).
+enum DeviceLanguage {
+  ar
+  en
+}
+
+/// Push outbox row status (parent_push_deliveries).
+enum PushDeliveryStatus {
+  pending
+  sending
+  sent
+  failed
+  skipped
+}
