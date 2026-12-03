@@ -6,19 +6,29 @@ import {
 } from "../../core/errors/app-error";
 import { fileStorage, replaceFileOnUpdate } from "../../core/utils/file-storage";
 import { buildPaginatedResult, parsePagination } from "../../core/utils/pagination";
+import { studentIdentityRepository } from "./student-identity.repository";
 import { studentsRepository } from "./students.repository";
-import { CreateStudentInput, UpdateStudentInput } from "./students.schema";
+import {
+  AddExistingStudentInput,
+  CreateStudentInput,
+  UpdateStudentInput,
+} from "./students.schema";
 
+/**
+ * Org-panel student resource. Every student returned by the org panel is in
+ * the caller's organization, so the placement fields are set in practice;
+ * they are typed nullable because the column is nullable (contract v2 §2.8).
+ */
 function formatStudent(student: {
   id: string;
   name: string;
-  grade: string;
-  classroom: string;
-  zoneId: string;
+  grade: string | null;
+  classroom: string | null;
+  zoneId: string | null;
   parentNum: string;
   studentCode: string;
   studentImage: string | null;
-  zone: { name: string; nameAr: string };
+  zone: { name: string; nameAr: string } | null;
 }) {
   return {
     id: student.id,
@@ -26,8 +36,8 @@ function formatStudent(student: {
     grade: student.grade,
     classroom: student.classroom,
     zoneId: student.zoneId,
-    zoneName: student.zone.name,
-    zoneNameAr: student.zone.nameAr,
+    zoneName: student.zone?.name ?? null,
+    zoneNameAr: student.zone?.nameAr ?? null,
     parentNum: student.parentNum,
     studentCode: student.studentCode,
     studentImage: fileStorage.getPublicUrl(student.studentImage),
@@ -43,6 +53,15 @@ export function parseNextStudentSequence(latestCode: string | null): number {
   const match = latestCode.match(/^STU-(\d+)$/);
   if (!match || !match[1]) return 1;
   return Number.parseInt(match[1], 10) + 1;
+}
+
+async function assertZoneInOrgCity(organizationId: string, zoneId: string): Promise<void> {
+  const zone = await studentsRepository.findZoneInOrgCity(organizationId, zoneId);
+  if (!zone) {
+    throw new BadRequestError("Validation failed", [
+      { field: "zoneId", message: "Zone not found in organization's city" },
+    ]);
+  }
 }
 
 export const studentsService = {
@@ -72,12 +91,7 @@ export const studentsService = {
   },
 
   async create(organizationId: string, input: CreateStudentInput) {
-    const zone = await studentsRepository.findZoneInOrgCity(organizationId, input.zoneId);
-    if (!zone) {
-      throw new BadRequestError("Validation failed", [
-        { field: "zoneId", message: "Zone not found in organization's city" },
-      ]);
-    }
+    await assertZoneInOrgCity(organizationId, input.zoneId);
 
     const imagePath = input.studentImage
       ? await fileStorage.save("students", input.studentImage, "studentImage")
@@ -125,12 +139,7 @@ export const studentsService = {
     if (!existing) throw new NotFoundError("Student not found");
 
     if (input.zoneId !== undefined) {
-      const zone = await studentsRepository.findZoneInOrgCity(organizationId, input.zoneId);
-      if (!zone) {
-        throw new BadRequestError("Validation failed", [
-          { field: "zoneId", message: "Zone not found in organization's city" },
-        ]);
-      }
+      await assertZoneInOrgCity(organizationId, input.zoneId);
     }
 
     const nextImage = await replaceFileOnUpdate(
@@ -154,18 +163,79 @@ export const studentsService = {
     return formatStudent(updated);
   },
 
+  /**
+   * GET /students/existing — students NOT in this organization (in another one
+   * or in none), by name or exact studentCode. Empty search → [].
+   */
+  async searchExisting(organizationId: string, query: Record<string, unknown>) {
+    const { skip, limit, search } = parsePagination(query);
+    if (!search) return [];
+
+    const rows = await studentIdentityRepository.searchOutsideOrganization(organizationId, {
+      search,
+      skip,
+      take: limit,
+    });
+    return rows.map((s) => ({
+      id: s.id,
+      studentCode: s.studentCode,
+      name: s.name,
+      studentImage: fileStorage.getPublicUrl(s.studentImage),
+      parentNum: s.parentNum,
+      currentOrganization: s.organization
+        ? { id: s.organization.id, name: s.organization.name, nameAr: s.organization.nameAr }
+        : null,
+    }));
+  },
+
+  /**
+   * POST /students/add-existing — places an existing student in this
+   * organization (replacing any previous placement). Identity is unchanged.
+   */
+  async addExisting(organizationId: string, input: AddExistingStudentInput) {
+    const student = await studentIdentityRepository.findAnyById(input.studentId);
+    if (!student) throw new NotFoundError("Student not found");
+    if (student.organizationId === organizationId) {
+      throw new ConflictError("Student is already in this organization");
+    }
+
+    await assertZoneInOrgCity(organizationId, input.zoneId);
+
+    const result = await studentIdentityRepository.placeInOrganization({
+      organizationId,
+      studentId: student.id,
+      previousOrganizationId: student.organizationId,
+      grade: input.grade,
+      classroom: input.classroom,
+      zoneId: input.zoneId,
+    });
+    if (result === "inProgress") {
+      throw new ConflictError(
+        "Student is on a trip in progress in their current organization and cannot be moved now"
+      );
+    }
+    if (result === "conflict") {
+      throw new ConflictError("Student was changed by another request, please retry");
+    }
+
+    return studentsService.getById(organizationId, student.id);
+  },
+
+  /**
+   * DELETE /students/{id} — removes the student from THIS organization only.
+   * The person, studentCode and photo stay (another organization can add the
+   * student later). 409 while the student is on an active trip of this org.
+   */
   async remove(organizationId: string, id: string) {
     const existing = await studentsRepository.findById(organizationId, id);
     if (!existing) throw new NotFoundError("Student not found");
 
-    if (await studentsRepository.isInUse(organizationId, id)) {
-      throw new ConflictError("Student is assigned to trips and cannot be deleted");
+    if (await studentIdentityRepository.isOnActiveTrip(organizationId, id)) {
+      throw new ConflictError("Student is assigned to active trips and cannot be removed");
     }
 
-    await studentsRepository.delete(organizationId, id);
-    if (existing.studentImage) {
-      await fileStorage.delete(existing.studentImage);
-    }
+    const count = await studentIdentityRepository.removeFromOrganization(organizationId, id);
+    if (count === 0) throw new NotFoundError("Student not found");
     return {};
   },
 };

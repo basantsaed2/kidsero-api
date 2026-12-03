@@ -120,7 +120,41 @@ describe("v1.2 Pickup-Point Tracking", () => {
       },
     ];
 
-    prisma.$transaction = (async (fn: (tx: unknown) => Promise<unknown>) => fn({})) as typeof prisma.$transaction;
+    // Parent links: s-1 → par-A + par-B, s-2 → par-A, s-3 (no stop) → par-C.
+    const parentLinks: Record<string, string[]> = {
+      "s-1": ["par-A", "par-B"],
+      "s-2": ["par-A"],
+      "s-3": ["par-C"],
+    };
+    const parentNotifications: Array<{
+      parentId: string;
+      studentId: string;
+      pickupPointId: string;
+      alertType: string;
+    }> = [];
+    // In-memory transaction client used by createParentNotifications.
+    const fakeTx = {
+      tripRunPickupPoint: {
+        findMany: async () => stopsState.map((s) => ({ pickupPointId: s.pickupPointId, order: s.order })),
+      },
+      tripStudent: {
+        findMany: async () =>
+          tripStudents
+            .filter((s) => s.pickupPointId !== null)
+            .map((s) => ({
+              studentId: s.studentId,
+              pickupPointId: s.pickupPointId,
+              student: { parentLinks: (parentLinks[s.studentId] ?? []).map((parentId) => ({ parentId })) },
+            })),
+      },
+      parentNotification: {
+        createMany: async ({ data }: { data: typeof parentNotifications }) => {
+          parentNotifications.push(...data);
+          return { count: data.length };
+        },
+      },
+    };
+    prisma.$transaction = (async (fn: (tx: unknown) => Promise<unknown>) => fn(fakeTx)) as typeof prisma.$transaction;
 
     trackingRepository.findRunForUser = (async (_org: string, runId: string, userId: string) =>
       runId === "run-1" && (userId === "drv-1" || userId === "co-1")
@@ -241,6 +275,28 @@ describe("v1.2 Pickup-Point Tracking", () => {
     const pp1Alerts = await trackingService.getDriverAlerts("org-1", "drv-1", "run-1", "pp-1");
     assert.equal(pp1Alerts.length, 2);
     assert.equal(pp1Alerts[0]?.students[0]?.id, "s-1");
+
+    // Parent notifications (contract v2 §4.7), one per linked parent; the
+    // rejected (409) calls created none, and s-3 (no pickup point) got none.
+    const summary = parentNotifications.map(
+      (n) => `${n.parentId}|${n.studentId}|${n.alertType}|${n.pickupPointId}`
+    );
+    assert.deepEqual(summary, [
+      // arrive pp-1 (order 1)
+      "par-A|s-1|arrived|pp-1",
+      "par-B|s-1|arrived|pp-1",
+      "par-A|s-2|driverComing|pp-1",
+      // complete pp-1: nothing for s-1 (own stop), stopUpdated for s-2
+      "par-A|s-2|stopUpdated|pp-1",
+      // arrive pp-2 (order 2)
+      "par-A|s-1|stopUpdated|pp-2",
+      "par-B|s-1|stopUpdated|pp-2",
+      "par-A|s-2|arrived|pp-2",
+      // complete pp-2: stopUpdated for s-1, nothing for s-2 (own stop)
+      "par-A|s-1|stopUpdated|pp-2",
+      "par-B|s-1|stopUpdated|pp-2",
+    ]);
+    assert.ok(parentNotifications.every((n) => n.parentId !== "par-C"));
   });
 
   it("blocks /trip/end with 409 until all stops are completed", async () => {
@@ -261,8 +317,23 @@ describe("v1.2 Pickup-Point Tracking", () => {
   it("handles concurrent arrive calls safely: one wins, second gets 409 and only 1 alert is created", async () => {
     let stopStatus: "approaching" | "arrived" = "approaching";
     let alertCount = 0;
+    let parentNotificationCount = 0;
+    const fakeTx = {
+      tripRunPickupPoint: { findMany: async () => [{ pickupPointId: "pp-1", order: 1 }] },
+      tripStudent: {
+        findMany: async () => [
+          { studentId: "s-1", pickupPointId: "pp-1", student: { parentLinks: [{ parentId: "par-A" }] } },
+        ],
+      },
+      parentNotification: {
+        createMany: async ({ data }: { data: unknown[] }) => {
+          parentNotificationCount += data.length;
+          return { count: data.length };
+        },
+      },
+    };
 
-    prisma.$transaction = (async (fn: (tx: unknown) => Promise<unknown>) => fn({})) as typeof prisma.$transaction;
+    prisma.$transaction = (async (fn: (tx: unknown) => Promise<unknown>) => fn(fakeTx)) as typeof prisma.$transaction;
     trackingRepository.findRunForUser = (async () => ({
       id: "run-1",
       status: "inProgress",
@@ -296,6 +367,8 @@ describe("v1.2 Pickup-Point Tracking", () => {
     assert.equal(rejected.length, 1);
     assert.ok(rejected[0] && rejected[0].reason instanceof ConflictError);
     assert.equal(alertCount, 1);
+    // The retried/concurrent check-in never duplicates the parent notification.
+    assert.equal(parentNotificationCount, 1);
   });
 
   it("enforces driver track 403 for unassigned same-org driver, 404 for foreign org, and 409 for notStarted", async () => {

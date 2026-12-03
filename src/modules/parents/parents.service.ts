@@ -1,0 +1,294 @@
+/**
+ * Parent mobile app (contract v2 Part 4, `/api/parents`).
+ *
+ * The parent can read their children, today's trips and the stored
+ * notifications. The parent can never start a trip, check a stop or edit a
+ * student: this service only reads trip data.
+ */
+import bcrypt from "bcryptjs";
+import { Prisma } from "@prisma/client";
+import { BadRequestError, ConflictError, NotFoundError } from "../../core/errors/app-error";
+import { fileStorage, replaceFileOnUpdate } from "../../core/utils/file-storage";
+import { buildPaginatedResult, parsePagination } from "../../core/utils/pagination";
+import { authService } from "../auth/auth.service";
+import { getTodayDate } from "../trips/trip-dates";
+import { ParentTodayRun, parentsRepository } from "./parents.repository";
+import {
+  AddChildrenInput,
+  ParentSignupInput,
+  UpdateParentProfileInput,
+} from "./parents.schema";
+
+function phoneTakenError() {
+  return new ConflictError("Phone number already exists", [
+    { field: "phone", message: "Phone number already exists" },
+  ]);
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
+}
+
+/** Resolves student codes → ids. Unknown code → 400 with field `studentCodes`. */
+async function resolveStudentCodes(codes: string[]): Promise<string[]> {
+  const unique = [...new Set(codes)];
+  const found = await parentsRepository.findStudentsByCodes(unique);
+  const byCode = new Map(found.map((s) => [s.studentCode, s.id]));
+  const unknown = unique.filter((c) => !byCode.has(c));
+  if (unknown.length > 0) {
+    throw new BadRequestError("Validation failed", [
+      { field: "studentCodes", message: `Unknown student code: ${unknown.join(", ")}` },
+    ]);
+  }
+  return unique.map((c) => byCode.get(c)!);
+}
+
+function formatProfile(parent: { id: string; name: string; phone: string; image: string | null }) {
+  return {
+    id: parent.id,
+    name: parent.name,
+    phone: parent.phone,
+    image: fileStorage.getPublicUrl(parent.image),
+  };
+}
+
+/** Builds one trip item of GET /home (contract v2 §4.6). `id` is the trip_run id. */
+export function formatHomeTrip(run: ParentTodayRun) {
+  const studentPickupPointId = run.trip.students[0]?.pickupPointId ?? null;
+
+  // Started run → its snapshot; before the start → every route stop is pending.
+  const stops =
+    run.pickupPoints.length > 0
+      ? run.pickupPoints.map((p) => ({
+          id: p.pickupPointId,
+          pickupPointName: p.pickupPoint.pickupPointName,
+          pickupPointNameAr: p.pickupPoint.pickupPointNameAr ?? null,
+          order: p.order,
+          status: p.status,
+          arrivedAt: p.arrivedAt ? p.arrivedAt.toISOString() : null,
+          completedAt: p.completedAt ? p.completedAt.toISOString() : null,
+        }))
+      : run.trip.route.routePickupPoints.map((p) => ({
+          id: p.pickupPointId,
+          pickupPointName: p.pickupPoint.pickupPointName,
+          pickupPointNameAr: p.pickupPoint.pickupPointNameAr ?? null,
+          order: p.order,
+          status: "pending" as const,
+          arrivedAt: null,
+          completedAt: null,
+        }));
+
+  const current =
+    stops.find((s) => s.status === "arrived") ?? stops.find((s) => s.status === "approaching");
+
+  return {
+    id: run.id,
+    rideName: run.trip.rideName,
+    rideNameAr: run.trip.rideNameAr ?? null,
+    rideType: run.trip.rideType,
+    date: run.date,
+    startTime: run.trip.startTime,
+    status: run.status,
+    studentPickupPointId,
+    currentPickupPointId: current?.id ?? null,
+    pickupPoints: stops.map((s) => ({
+      id: s.id,
+      pickupPointName: s.pickupPointName,
+      pickupPointNameAr: s.pickupPointNameAr,
+      order: s.order,
+      status: s.status,
+      isStudentStop: studentPickupPointId !== null && s.id === studentPickupPointId,
+      arrivedAt: s.arrivedAt,
+      completedAt: s.completedAt,
+    })),
+  };
+}
+
+export const parentsService = {
+  /** POST /signup — creates the parent and links the children in one transaction. */
+  async signup(input: ParentSignupInput) {
+    const studentIds = await resolveStudentCodes(input.studentCodes);
+
+    if (await parentsRepository.findByPhone(input.phone)) {
+      throw phoneTakenError();
+    }
+
+    const password = await bcrypt.hash(input.password, 10);
+    try {
+      const parent = await parentsRepository.createWithChildren({
+        name: input.name,
+        phone: input.phone,
+        password,
+        studentIds,
+      });
+      return authService.issueParentSession(parent);
+    } catch (err) {
+      if (isUniqueViolation(err)) throw phoneTakenError();
+      throw err;
+    }
+  },
+
+  async getProfile(parentId: string) {
+    const parent = await parentsRepository.findById(parentId);
+    if (!parent) throw new NotFoundError("Profile not found");
+    return formatProfile(parent);
+  },
+
+  async updateProfile(parentId: string, input: UpdateParentProfileInput) {
+    const existing = await parentsRepository.findById(parentId);
+    if (!existing) throw new NotFoundError("Profile not found");
+
+    if (input.phone !== undefined && input.phone !== existing.phone) {
+      const taken = await parentsRepository.findByPhone(input.phone);
+      if (taken && taken.id !== parentId) throw phoneTakenError();
+    }
+
+    // Section 0.6: omit/null keeps the photo; a FileUpload replaces it (old file deleted).
+    const nextImage = await replaceFileOnUpdate("parents", input.image, existing.image, "image");
+
+    const data: Parameters<typeof parentsRepository.update>[1] = {};
+    if (input.name !== undefined) data.name = input.name;
+    if (input.phone !== undefined) data.phone = input.phone;
+    if (input.password !== undefined) data.password = await bcrypt.hash(input.password, 10);
+    if (input.image !== undefined && input.image !== null) data.image = nextImage;
+
+    try {
+      const updated = await parentsRepository.update(parentId, data);
+      return formatProfile(updated);
+    } catch (err) {
+      if (isUniqueViolation(err)) throw phoneTakenError();
+      throw err;
+    }
+  },
+
+  /** GET /children — placement fields come from the child's current organization. */
+  async listChildren(parentId: string) {
+    const children = await parentsRepository.findChildren(parentId);
+    const today = getTodayDate();
+
+    return Promise.all(
+      children.map(async (c) => {
+        let pickupPointId: string | null = null;
+        if (c.organizationId) {
+          await parentsRepository.ensureTodayRuns(c.organizationId, [c.id], today);
+          pickupPointId = await parentsRepository.findTodayPickupPointId(
+            c.organizationId,
+            c.id,
+            today
+          );
+        }
+        const inOrg = c.organizationId !== null && c.organization !== null;
+        return {
+          id: c.id,
+          name: c.name,
+          studentCode: c.studentCode,
+          image: fileStorage.getPublicUrl(c.studentImage),
+          grade: inOrg ? c.grade : null,
+          classroom: inOrg ? c.classroom : null,
+          organizationName: inOrg ? c.organization!.name : null,
+          organizationNameAr: inOrg ? c.organization!.nameAr : null,
+          pickupPointId,
+        };
+      })
+    );
+  },
+
+  /** POST /children — 400 unknown code, 409 already linked; returns the full list. */
+  async addChildren(parentId: string, input: AddChildrenInput) {
+    const studentIds = await resolveStudentCodes(input.studentCodes);
+    const already = await parentsRepository.findLinkedStudentIds(parentId, studentIds);
+    if (already.length > 0) {
+      throw new ConflictError("Student code already linked to this parent", [
+        { field: "studentCodes", message: "Student code already linked to this parent" },
+      ]);
+    }
+    try {
+      await parentsRepository.linkChildren(parentId, studentIds);
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        throw new ConflictError("Student code already linked to this parent");
+      }
+      throw err;
+    }
+    return parentsService.listChildren(parentId);
+  },
+
+  /** DELETE /children/{studentId} — unlinks only. */
+  async removeChild(parentId: string, studentId: string) {
+    const count = await parentsRepository.unlinkChild(parentId, studentId);
+    if (count === 0) throw new NotFoundError("Child not found");
+    return {};
+  },
+
+  /** GET /home — today's trips per child, from the child's current organization only. */
+  async getHome(parentId: string) {
+    const children = await parentsRepository.findChildren(parentId);
+    const today = getTodayDate();
+
+    const items = await Promise.all(
+      children.map(async (c) => {
+        let trips: ReturnType<typeof formatHomeTrip>[] = [];
+        if (c.organizationId) {
+          await parentsRepository.ensureTodayRuns(c.organizationId, [c.id], today);
+          const runs = await parentsRepository.findTodayRunsForStudent(
+            c.organizationId,
+            c.id,
+            today
+          );
+          trips = runs.map(formatHomeTrip);
+        }
+        return {
+          id: c.id,
+          name: c.name,
+          studentCode: c.studentCode,
+          image: fileStorage.getPublicUrl(c.studentImage),
+          trips,
+        };
+      })
+    );
+
+    return { children: items };
+  },
+
+  /** GET /notifications — own notifications only; unlinked studentId → 404. */
+  async listNotifications(parentId: string, query: Record<string, unknown>) {
+    const { page, limit, skip } = parsePagination(query);
+    const studentId =
+      typeof query.studentId === "string" && query.studentId ? query.studentId : undefined;
+
+    if (studentId && !(await parentsRepository.isLinked(parentId, studentId))) {
+      throw new NotFoundError("Child not found");
+    }
+
+    const { items, total } = await parentsRepository.findNotifications(parentId, {
+      studentId,
+      skip,
+      take: limit,
+    });
+
+    const orders = await parentsRepository.findRunStopOrders(
+      items.map((n) => ({ runId: n.runId, pickupPointId: n.pickupPointId }))
+    );
+    const orderOf = new Map(orders.map((o) => [`${o.runId}:${o.pickupPointId}`, o.order]));
+
+    return buildPaginatedResult(
+      items.map((n) => ({
+        id: n.id,
+        alertType: n.alertType,
+        studentId: n.studentId,
+        studentName: n.student.name,
+        tripId: n.runId,
+        rideName: n.trip.rideName,
+        rideNameAr: n.trip.rideNameAr ?? null,
+        pickupPointId: n.pickupPointId,
+        pickupPointName: n.pickupPoint.pickupPointName,
+        pickupPointNameAr: n.pickupPoint.pickupPointNameAr ?? null,
+        order: orderOf.get(`${n.runId}:${n.pickupPointId}`) ?? 0,
+        createdAt: n.createdAt.toISOString(),
+      })),
+      total,
+      page,
+      limit
+    );
+  },
+};

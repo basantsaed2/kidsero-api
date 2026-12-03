@@ -18,6 +18,7 @@ import { ConflictError, ForbiddenError, NotFoundError } from "../../core/errors/
 import { getTodayDate } from "../trips/trip-dates";
 import { trackingRepository } from "./tracking.repository";
 import { prisma } from "../../prisma/client";
+import { createParentNotifications } from "../parents/parent-notifications";
 
 export const trackingService = {
   /**
@@ -117,6 +118,14 @@ export const trackingService = {
         alertType: "arrived",
         studentIds: studentsForStop.map((s) => s.studentId),
       });
+
+      // Parent app (contract v2 §4.7): arrived / driverComing / stopUpdated.
+      await createParentNotifications(tx, {
+        organizationId: run.organizationId,
+        tripId: run.tripId,
+        runId,
+        event: { kind: "arrive", stop: { pickupPointId, order: approaching.order } },
+      });
     });
 
     return {
@@ -174,6 +183,14 @@ export const trackingService = {
           studentIds: studentsForNext.map((s) => s.studentId),
         });
       }
+
+      // Parent app (contract v2 §4.7): stopUpdated for the other children.
+      await createParentNotifications(tx, {
+        organizationId: run.organizationId,
+        tripId: run.tripId,
+        runId,
+        event: { kind: "complete", stop: { pickupPointId, order: arrived.order } },
+      });
 
       return { nextStop: next, alertId: createdAlertId };
     });

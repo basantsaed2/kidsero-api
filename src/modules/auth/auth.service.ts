@@ -8,6 +8,8 @@ import { fileStorage } from "../../core/utils/file-storage";
 import { JwtPayload } from "../../core/middlewares/auth.middleware";
 import { authRepository } from "./auth.repository";
 import { DriverLoginInput, EmailLoginInput } from "./auth.schema";
+import type { TokenPanel } from "@prisma/client";
+import type { ParentLoginInput } from "../parents/parents.schema";
 
 const INVALID_CREDENTIALS_MSG = "Invalid credentials";
 
@@ -160,10 +162,49 @@ export const authService = {
   },
 
   async logoutDriver(jti: string, exp?: number) {
+    return authService.revokeSession("driver", jti, exp);
+  },
+
+  /** Parent app login (contract v2 §4.2). Same generic 401 for any wrong credential. */
+  async loginParent(input: ParentLoginInput) {
+    const parent = await authRepository.findParentByPhone(input.phone);
+    if (!parent) {
+      throw new UnauthorizedError(INVALID_CREDENTIALS_MSG);
+    }
+    const valid = await bcrypt.compare(input.password, parent.password);
+    if (!valid) {
+      throw new UnauthorizedError(INVALID_CREDENTIALS_MSG);
+    }
+    return authService.issueParentSession(parent);
+  },
+
+  /** Builds the login/signup response for a parent (contract v2 §4.1 / §4.2). */
+  issueParentSession(parent: { id: string; name: string; phone: string; image: string | null }) {
+    const token = signToken({
+      sub: parent.id,
+      panel: "parent",
+      jti: crypto.randomUUID(),
+    });
+    return {
+      user: {
+        id: parent.id,
+        name: parent.name,
+        phone: parent.phone,
+        image: fileStorage.getPublicUrl(parent.image),
+      },
+      token,
+    };
+  },
+
+  async logoutParent(jti: string, exp?: number) {
+    return authService.revokeSession("parent", jti, exp);
+  },
+
+  async revokeSession(panel: TokenPanel, jti: string, exp?: number) {
     const expiresAt = exp
       ? new Date(exp * 1000)
       : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-    await authRepository.revokeToken(jti, "driver", expiresAt);
+    await authRepository.revokeToken(jti, panel, expiresAt);
     return {};
   },
 };

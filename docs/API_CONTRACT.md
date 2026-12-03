@@ -1,4 +1,4 @@
-v1.2 clarifies the driver pickup check-in. Endpoints and payloads are unchanged from v1.1. Alerts are stored for the parent app, which is not part of this release and is not built yet. Decisions from the meeting are listed at the end.
+This contract is final. All decisions taken in the meeting are listed at the end.
 
 ## 0. Global Conventions
 
@@ -9,6 +9,7 @@ v1.2 clarifies the driver pickup check-in. Endpoints and payloads are unchanged 
 | Super Admin panel              | /api/superadmin\`/api/superadmin\`     |
 | Organization (Org Admin) panel | /api/organization\`/api/organization\` |
 | Driver/Coordinator mobile app  | /api/drivers\`/api/drivers\`           |
+| Parent mobile app              | /api/parents\`/api/parents\`           |
 
 All endpoint paths below are relative to the base path of their section.
 
@@ -181,17 +182,18 @@ Coordinators use the same driverImageCoordinators use the same \`driverImage\` k
 
 ### 0.7 Enums
 
-| **Enum**                                      | **Values**                                                                                                                                                                                                           |
-|-----------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| status\`status\` (organization, vehicle type) | active\`active\`, inActive\`active\`, \`inActive\`                                                                                                                                                                   |
-| rideType\`rideType\`                          | morning\`morning\`, afternoon\`morning\`, \`afternoon\`                                                                                                                                                              |
-| frequency\`frequency\`                        | once\`once\`, repeat\`once\`, \`repeat\`                                                                                                                                                                             |
-| repeatType\`repeatType\`                      | limited\`limited\`, unlimited\`limited\`, \`unlimited\`                                                                                                                                                              |
-| tripStatus\`tripStatus\`                      | notStarted\`notStarted\`, inProgress\`notStarted\`, \`inProgress\`, finished\`notStarted\`, \`inProgress\`, \`finished\`, canceled\`notStarted\`, \`inProgress\`, \`finished\`, \`canceled\` (see the trips section) |
-| pickupPointStatus\`pickupPointStatus\`        | pending\`pending\`, approaching\`pending\`, \`approaching\`, arrived\`pending\`, \`approaching\`, \`arrived\`, completed\`pending\`, \`approaching\`, \`arrived\`, \`completed\` (see 2.15 and 3.5)                  |
-| alertType\`alertType\`                        | approaching\`approaching\` (one stop away), arrived\`approaching\` (one stop away), \`arrived\` (bus is at the pickup point)                                                                                         |
-| paidStatus\`paidStatus\` (invoice)            | paid\`paid\`, unpaid\`paid\`, \`unpaid\`                                                                                                                                                                             |
-| zoneType\`zoneType\`                          | circle\`circle\`, polygon\`circle\`, \`polygon\`                                                                                                                                                                     |
+| **Enum**                                         | **Values**                                                                                                                                                                                                           |
+|--------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| status\`status\` (organization, vehicle type)    | active\`active\`, inActive\`active\`, \`inActive\`                                                                                                                                                                   |
+| rideType\`rideType\`                             | morning\`morning\`, afternoon\`morning\`, \`afternoon\`                                                                                                                                                              |
+| frequency\`frequency\`                           | once\`once\`, repeat\`once\`, \`repeat\`                                                                                                                                                                             |
+| repeatType\`repeatType\`                         | limited\`limited\`, unlimited\`limited\`, \`unlimited\`                                                                                                                                                              |
+| tripStatus\`tripStatus\`                         | notStarted\`notStarted\`, inProgress\`notStarted\`, \`inProgress\`, finished\`notStarted\`, \`inProgress\`, \`finished\`, canceled\`notStarted\`, \`inProgress\`, \`finished\`, \`canceled\` (see the trips section) |
+| pickupPointStatus\`pickupPointStatus\`           | pending\`pending\`, approaching\`pending\`, \`approaching\`, arrived\`pending\`, \`approaching\`, \`arrived\`, completed\`pending\`, \`approaching\`, \`arrived\`, \`completed\` (see 2.15 and 3.5)                  |
+| alertType\`alertType\` (organization and driver) | approaching\`approaching\` (one stop away), arrived\`approaching\` (one stop away), \`arrived\` (bus is at the pickup point)                                                                                         |
+| alertType\`alertType\` (parent)                  | driverComing\`driverComing\`, arrived\`driverComing\`, \`arrived\`, stopUpdated\`driverComing\`, \`arrived\`, \`stopUpdated\` (see 4.7)                                                                              |
+| paidStatus\`paidStatus\` (invoice)               | paid\`paid\`, unpaid\`paid\`, \`unpaid\`                                                                                                                                                                             |
+| zoneType\`zoneType\`                             | circle\`circle\`, polygon\`circle\`, \`polygon\`                                                                                                                                                                     |
 
 ### 0.8 Permissions model
 
@@ -633,7 +635,11 @@ Methods: GET, GET /{id}Methods: GET, GET \`/{id}\`, POST, PUT /{id}Methods: GET,
 
 ## 2.8 Students: \`/students\`
 
-Request (JSON; images per **0.6**Request (JSON; images per \*\*0.6\*\*):
+A student is one person in the whole platform, not a new person per school. studentCodeA student is one person in the whole platform, not a new person per school. \`studentCode\` is created once and never changes, including when the student moves to another organization. The name, photo, and parent phone stay with the student. The organization, grade, classroom, and zone are the school placement and change on transfer.
+
+### Create a new student
+
+POST /studentsPOST \`/students\` (JSON; image per **0.6**POST \`/students\` (JSON; image per \*\*0.6\*\*). Used only when the child does not already exist.
 
 | **Key**                      | **Type (request)**       | **Type (response)** | **Required**       |     |
 |------------------------------|--------------------------|---------------------|--------------------|-----|
@@ -643,12 +649,71 @@ Request (JSON; images per **0.6**Request (JSON; images per \*\*0.6\*\*):
 | zoneId\`zoneId\`             | string                   | string              | yes                |     |
 | parentNum\`parentNum\`       | string                   | string              | yes (parent phone) |     |
 | studentImage\`studentImage\` | FileUpload\`FileUpload\` | URL string \\       | null\`null\`       | no  |
+| studentCode\`studentCode\`   | not sent                 | string              | generated          |     |
 
-Response: the same keys plus idResponse: the same keys plus \`id\` and studentCodeResponse: the same keys plus \`id\` and \`studentCode\`. It also returns zoneNameResponse: the same keys plus \`id\` and \`studentCode\`. It also returns \`zoneName\` and zoneNameArResponse: the same keys plus \`id\` and \`studentCode\`. It also returns \`zoneName\` and \`zoneNameAr\`.
+Response: the same keys plus idResponse: the same keys plus \`id\`, studentCodeResponse: the same keys plus \`id\`, \`studentCode\`, zoneNameResponse: the same keys plus \`id\`, \`studentCode\`, \`zoneName\`, and zoneNameArResponse: the same keys plus \`id\`, \`studentCode\`, \`zoneName\`, and \`zoneNameAr\`.
 
-- studentCode\`studentCode\` is **generated by the server**\`studentCode\` is \*\*generated by the server\*\* on create. It is unique, read-only, and never sent in requests.
+- studentCode\`studentCode\` is **generated by the server**\`studentCode\` is \*\*generated by the server\*\* on the first create. It is unique, read-only, and never sent in a create or update body. The organization gives this code to the parent. The parent types it in the parent app.
 
-Methods: GET (filters gradeMethods: GET (filters \`grade\`, classroomMethods: GET (filters \`grade\`, \`classroom\`, zoneIdMethods: GET (filters \`grade\`, \`classroom\`, \`zoneId\`), GET /{id}Methods: GET (filters \`grade\`, \`classroom\`, \`zoneId\`), GET \`/{id}\`, POST, PUT /{id}Methods: GET (filters \`grade\`, \`classroom\`, \`zoneId\`), GET \`/{id}\`, POST, PUT \`/{id}\`, DELETE /{id}Methods: GET (filters \`grade\`, \`classroom\`, \`zoneId\`), GET \`/{id}\`, POST, PUT \`/{id}\`, DELETE \`/{id}\`.
+### Find an existing student
+
+GET /students/existingGET \`/students/existing\`
+
+Query: searchQuery: \`search\` (name or exact studentCodeQuery: \`search\` (name or exact \`studentCode\`).
+
+Returns students who are **not**Returns students who are \*\*not\*\* already in this organization, including students who currently belong to another organization and students who currently belong to none. The school uses this list to choose the child instead of typing the data again.
+
+> {  
+> "message": "success",  
+> "data": \[  
+> {  
+> "id": "s1",  
+> "studentCode": "STU-0001",  
+> "name": "Ahmed",  
+> "studentImage": "https://.../s1.png",  
+> "parentNum": "+2012...",  
+> "currentOrganization": {  
+> "id": "o1",  
+> "name": "Future School",  
+> "nameAr": "مدرسة المستقبل"  
+> }  
+> }  
+> \]  
+> }
+
+currentOrganization\`currentOrganization\` is null\`currentOrganization\` is \`null\` when the student is not in any organization. An empty search returns an empty list. This list is not paged beyond the normal page\`currentOrganization\` is \`null\` when the student is not in any organization. An empty search returns an empty list. This list is not paged beyond the normal \`page\` and limit\`currentOrganization\` is \`null\` when the student is not in any organization. An empty search returns an empty list. This list is not paged beyond the normal \`page\` and \`limit\`.
+
+### Add an existing student to this organization
+
+POST /students/add-existingPOST \`/students/add-existing\`
+
+> {  
+> "studentId": "s1",  
+> "grade": "5",  
+> "classroom": "A",  
+> "zoneId": "z9"  
+> }
+
+This places the existing student in the logged-in organization. It does not create a new student and does not change idThis places the existing student in the logged-in organization. It does not create a new student and does not change \`id\`, studentCodeThis places the existing student in the logged-in organization. It does not create a new student and does not change \`id\`, \`studentCode\`, nameThis places the existing student in the logged-in organization. It does not create a new student and does not change \`id\`, \`studentCode\`, \`name\`, studentImageThis places the existing student in the logged-in organization. It does not create a new student and does not change \`id\`, \`studentCode\`, \`name\`, \`studentImage\`, or parentNumThis places the existing student in the logged-in organization. It does not create a new student and does not change \`id\`, \`studentCode\`, \`name\`, \`studentImage\`, or \`parentNum\`.
+
+- The new grade, classroom, and zone replace the previous placement.
+
+- If the student was in another organization, that organization loses the student. Only one organization has the student at a time.
+
+- Response: the same student resource as GET /students/{id}Response: the same student resource as GET \`/students/{id}\`.
+
+- 404 if studentId404 if \`studentId\` does not exist. 409 if the student is already in this organization.
+
+### Update, list, and remove
+
+| **Method** | **Path**                         | **Behavior**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+|------------|----------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| GET        | /students\`/students\`           | Students **of this organization only**Students \*\*of this organization only\*\*. Filters: gradeStudents \*\*of this organization only\*\*. Filters: \`grade\`, classroomStudents \*\*of this organization only\*\*. Filters: \`grade\`, \`classroom\`, zoneIdStudents \*\*of this organization only\*\*. Filters: \`grade\`, \`classroom\`, \`zoneId\`, searchStudents \*\*of this organization only\*\*. Filters: \`grade\`, \`classroom\`, \`zoneId\`, \`search\` (name or studentCodeStudents \*\*of this organization only\*\*. Filters: \`grade\`, \`classroom\`, \`zoneId\`, \`search\` (name or \`studentCode\`).                                                                                                                                                                                                                                                                                                                                                                 |
+| GET        | /students/{id}\`/students/{id}\` | One student of this organization. 404 if the student is not in this organization.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| PUT        | /students/{id}\`/students/{id}\` | Updates this organization's placement and the personal data (nameUpdates this organization's placement and the personal data (\`name\`, parentNumUpdates this organization's placement and the personal data (\`name\`, \`parentNum\`, studentImageUpdates this organization's placement and the personal data (\`name\`, \`parentNum\`, \`studentImage\`, gradeUpdates this organization's placement and the personal data (\`name\`, \`parentNum\`, \`studentImage\`, \`grade\`, classroomUpdates this organization's placement and the personal data (\`name\`, \`parentNum\`, \`studentImage\`, \`grade\`, \`classroom\`, zoneIdUpdates this organization's placement and the personal data (\`name\`, \`parentNum\`, \`studentImage\`, \`grade\`, \`classroom\`, \`zoneId\`). Cannot change studentCodeUpdates this organization's placement and the personal data (\`name\`, \`parentNum\`, \`studentImage\`, \`grade\`, \`classroom\`, \`zoneId\`). Cannot change \`studentCode\`. |
+| DELETE     | /students/{id}\`/students/{id}\` | Removes the student from **this organization only**Removes the student from \*\*this organization only\*\*. The person and studentCodeRemoves the student from \*\*this organization only\*\*. The person and \`studentCode\` stay in the system so another organization can find and add the student later.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+
+While the student is in this organization, the response also includes zoneNameWhile the student is in this organization, the response also includes \`zoneName\` and zoneNameArWhile the student is in this organization, the response also includes \`zoneName\` and \`zoneNameAr\`.
 
 ## 2.9 Zones: \`/zones\`
 
@@ -743,7 +808,7 @@ Conditional rules:
 | repeatType = limited\`repeatType = limited\`     | startDate\`startDate\` and endDate\`startDate\` and \`endDate\`                                                                                                                                       |
 | repeatType = unlimited\`repeatType = unlimited\` | startDate\`startDate\` only                                                                                                                                                                           |
 
-> startTime (HH:mm) is the scheduled start time. The driver app shows it. The parent app will use it later for notifications. This release does not send those notifications.
+> *startTime\`startTime\` (HH:mm\`startTime\` (\`HH:mm\`) is the scheduled start time, used by the mobile app and parent notifications.*
 
 Response:
 
@@ -769,44 +834,22 @@ Response:
 
 - canceled\`canceled\` is set when the org deletes or cancels an upcoming trip. The dashboard shows canceledRides\`canceled\` is set when the org deletes or cancels an upcoming trip. The dashboard shows \`canceledRides\`. DELETE on an inProgress\`canceled\` is set when the org deletes or cancels an upcoming trip. The dashboard shows \`canceledRides\`. DELETE on an \`inProgress\` trip returns 409.
 
-- Each student is assigned to one pickup point of the trip's route (pickupPointId). That assignment decides which students are listed on the approaching and arrived alerts for that stop (2.15 and 3.5). Those alerts are stored for the parent app. They are not sent in this release.
+- Each student is assigned to one pickup point of the trip's route (pickupPointIdEach student is assigned to one pickup point of the trip's route (\`pickupPointId\`). That assignment is what the alerts in 2.15 and 3.5 are sent for.
 
 Methods: GET (filters statusMethods: GET (filters \`status\`, rideTypeMethods: GET (filters \`status\`, \`rideType\`, driverIdMethods: GET (filters \`status\`, \`rideType\`, \`driverId\`, vehicleIdMethods: GET (filters \`status\`, \`rideType\`, \`driverId\`, \`vehicleId\`, startDateMethods: GET (filters \`status\`, \`rideType\`, \`driverId\`, \`vehicleId\`, \`startDate\`, endDateMethods: GET (filters \`status\`, \`rideType\`, \`driverId\`, \`vehicleId\`, \`startDate\`, \`endDate\`), GET /{id}Methods: GET (filters \`status\`, \`rideType\`, \`driverId\`, \`vehicleId\`, \`startDate\`, \`endDate\`), GET \`/{id}\`, POST, PUT /{id}Methods: GET (filters \`status\`, \`rideType\`, \`driverId\`, \`vehicleId\`, \`startDate\`, \`endDate\`), GET \`/{id}\`, POST, PUT \`/{id}\`, DELETE /{id}Methods: GET (filters \`status\`, \`rideType\`, \`driverId\`, \`vehicleId\`, \`startDate\`, \`endDate\`), GET \`/{id}\`, POST, PUT \`/{id}\`, DELETE \`/{id}\`.
 
 ## 2.15 Trip track: pickup point statuses and alerts
 
-A trip in progress is tracked stop by stop, in the route order. The driver, or the coordinator assigned to the same trip, controls every status change from the driver app. The organization dashboard does not advance a stop. GPS does not advance a stop. Checking in stores an alert for the parent app. The parent app is not part of this release.
-
-### Driver check-in
-
-The driver reaches a pickup point and checks in inside the app. That tap is what moves the stop. The server does not infer arrival from a location.
-
-3.  Before the trip starts, every pickup point is pending.
-
-4.  The driver taps Start trip. Stop order 1 becomes approaching. The server stores an approaching alert for the students of stop 1. Nothing is sent to a parent.
-
-5.  The driver reaches that stop and taps Arrived. The stop becomes arrived and arrivedAt is set. The server stores an arrived alert for the students of that stop. Nothing is sent to a parent.
-
-6.  The driver taps Leave stop (complete). The stop becomes completed. The next stop becomes approaching, and the server stores an approaching alert for the students of that next stop.
-
-7.  Arrived, then Leave stop, repeats in order until the last stop is completed. A stop cannot be skipped.
-
-8.  The driver taps End trip only after every stop is completed. The trip becomes finished.
-
-Driver app: show the ordered stops, which one is current, and the one action for that stop (Start trip, Arrived, Leave stop, or End trip). Do not build a parent-notification inbox in the driver app.
-
-Parent app (later, not this release): it will read these alerts. This contract has no parent login, no parent device token, and no send step. The backend only stores the alert.
-
-Organization dashboard: show the track from GET /trips/{id}/track. The statuses are the ones the driver set. GET /trips/{id}/alerts is a read-only log of what was stored for parents. Do not build a 'notify parents' action in the dashboard for this release.
+A trip in progress is tracked stop by stop, in the route orderA trip in progress is tracked stop by stop, in the route \`order\`. Every pickup point on the trip has its own status, and reaching a stop produces alerts.
 
 ### Pickup point status
 
-| **Status**                 | **Meaning**                                                                                                                                                     |
-|----------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| pending\`pending\`         | Not reached yet, and not the next stop. It stays here until the driver check-in moves the trip.                                                                 |
-| approaching\`approaching\` | This is the next stop. It becomes approaching when the driver starts the trip (stop 1) or leaves the previous stop. The driver has not tapped Arrived here yet. |
-| arrived\`arrived\`         | The driver tapped Arrived in the app. The bus is at this pickup point now. arrivedAt is set.                                                                    |
-| completed\`completed\`     | The driver tapped Leave stop. The bus has left this pickup point. completedAt is set.                                                                           |
+| **Status**                 | **Meaning**                                                                                                                                                                                                                                                    |
+|----------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| pending\`pending\`         | Not reached yet, and not the next stop                                                                                                                                                                                                                         |
+| approaching\`approaching\` | The bus is exactly **one pickup point away**The bus is exactly \*\*one pickup point away\*\* (the previous stop is completedThe bus is exactly \*\*one pickup point away\*\* (the previous stop is \`completed\`, or this is stop 1 and the trip just started) |
+| arrived\`arrived\`         | The bus is **at this pickup point now**The bus is \*\*at this pickup point now\*\*                                                                                                                                                                             |
+| completed\`completed\`     | The bus has left this pickup point and moved on                                                                                                                                                                                                                |
 
 Only one pickup point is arrivedOnly one pickup point is \`arrived\` at a time, and only the stop immediately after it (or after the last completedOnly one pickup point is \`arrived\` at a time, and only the stop immediately after it (or after the last \`completed\` stop) is approachingOnly one pickup point is \`arrived\` at a time, and only the stop immediately after it (or after the last \`completed\` stop) is \`approaching\`. All earlier stops are completedOnly one pickup point is \`arrived\` at a time, and only the stop immediately after it (or after the last \`completed\` stop) is \`approaching\`. All earlier stops are \`completed\`; all later stops are pendingOnly one pickup point is \`arrived\` at a time, and only the stop immediately after it (or after the last \`completed\` stop) is \`approaching\`. All earlier stops are \`completed\`; all later stops are \`pending\`.
 
@@ -858,12 +901,12 @@ currentPickupPointId\`currentPickupPointId\` is the stop whose status is arrived
 
 ### Alerts
 
-The server stores an alert at the two moments below. The audience is the parent app, which will be built later. This release stores the alert and does not send it. The organization dashboard may read the log. The driver app does not show it as a notification inbox.
+The server creates an alert at the two moments below. The organization reads them here; the driver app reads the same alerts in 3.5.
 
-| **alertType\`alertType\`** | **When it is created**                                                                         | **Who it is for**                                                                                                                             |
-|----------------------------|------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
-| approaching\`approaching\` | A stop becomes approaching because the driver started the trip or completed the previous stop. | Students assigned to that stop. Stored for the parent app. Not sent in this release. The dashboard may show the log. The driver app does not. |
-| arrived\`arrived\`         | The driver checks in Arrived at this stop.                                                     | Students assigned to that stop. Stored for the parent app. Not sent in this release. The dashboard may show the log. The driver app does not. |
+| **alertType\`alertType\`** | **When it is created**                                                                                | **Who it is for**                                                                                         |
+|----------------------------|-------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------|
+| approaching\`approaching\` | A pickup point becomes approachingA pickup point becomes \`approaching\` (the bus is one stop away)   | The students assigned to **that**The students assigned to \*\*that\*\* pickup point, and the organization |
+| arrived\`arrived\`         | A pickup point becomes arrivedA pickup point becomes \`arrived\` (the bus is at the pickup point now) | The students assigned to **that**The students assigned to \*\*that\*\* pickup point, and the organization |
 
 ### GET \`/trips/{id}/alerts\`
 
@@ -897,7 +940,9 @@ Query: pickupPointIdQuery: \`pickupPointId\` (optional). Newest first.
 > \]  
 > }
 
-Each alert lists only the students whose pickupPointId is that stop, including parentNum. The parent app will use this list later. This release does not call, SMS, or push the parent.
+Each alert lists only the students whose pickupPointIdEach alert lists only the students whose \`pickupPointId\` is that stop, with the parent phone, so the organization can see who was notified.
+
+The same driver actions also notify the parent app. Parent notification rules are in Part 4. driverComingThe same driver actions also notify the parent app. Parent notification rules are in Part 4. \`driverComing\` is sent when the bus is at the stop immediately before that student's stop. arrivedThe same driver actions also notify the parent app. Parent notification rules are in Part 4. \`driverComing\` is sent when the bus is at the stop immediately before that student's stop. \`arrived\` is sent when the bus is at the student's own stop. stopUpdatedThe same driver actions also notify the parent app. Parent notification rules are in Part 4. \`driverComing\` is sent when the bus is at the stop immediately before that student's stop. \`arrived\` is sent when the bus is at the student's own stop. \`stopUpdated\` is sent for every other check on that student's trip.
 
 # PART 3: DRIVER / COORDINATOR MOBILE APP (\`/api/drivers\`)
 
@@ -1051,7 +1096,7 @@ Errors: 409 if the trip is not inProgressErrors: 409 if the trip is not \`inProg
 
 ## 3.5 Pickup point tracking
 
-The driver moves the bus through the pickup points in order by checking in inside the app. Nothing advances until the driver or the coordinator taps the action for the current stop. Each check-in stores the parent-app alert in 2.15. The driver screen shows the stops and the next action, not the parent alerts.
+The driver moves the bus through the pickup points in orderThe driver moves the bus through the pickup points in \`order\`. The app shows the track, and each move creates the alerts in 2.15.
 
 ### GET \`/trips/{id}/track\`
 
@@ -1059,7 +1104,7 @@ Same response as the organization track in 2.15. The driver uses it to show the 
 
 ### POST \`/trip/pickup-point/arrive\`
 
-The driver has reached this pickup point and checks in with Arrived. The stop must be approaching. This is a manual action. The request has no location, and location does not change the status.
+The bus has reached the current pickup point. The stop must be approachingThe bus has reached the current pickup point. The stop must be \`approaching\`.
 
 > { "tripId": "t1", "pickupPointId": "p2" }
 
@@ -1067,7 +1112,7 @@ Effects:
 
 - That pickup point becomes arrivedThat pickup point becomes \`arrived\` and arrivedAtThat pickup point becomes \`arrived\` and \`arrivedAt\` is set.
 
-- An arrived alert is stored for the students assigned to this stop. It is kept for the future parent app. It is not sent in this release.
+- An arrivedAn \`arrived\` alert is created: "the bus is now at this pickup point", for the students assigned to it.
 
 - currentPickupPointId\`currentPickupPointId\` becomes this stop.
 
@@ -1099,7 +1144,7 @@ Effects:
 
 - The next pickup point (the following orderThe next pickup point (the following \`order\`) becomes approachingThe next pickup point (the following \`order\`) becomes \`approaching\`.
 
-- An approaching alert is stored for the students of that next stop: the bus is one pickup point away. It is kept for the future parent app. It is not sent in this release.
+- An approachingAn \`approaching\` alert is created for the students of that **next**An \`approaching\` alert is created for the students of that \*\*next\*\* stop: the bus is one pickup point away.
 
 - If this was the last stop, no next stop is set and currentPickupPointIdIf this was the last stop, no next stop is set and \`currentPickupPointId\` becomes nullIf this was the last stop, no next stop is set and \`currentPickupPointId\` becomes \`null\`. The trip stays inProgressIf this was the last stop, no next stop is set and \`currentPickupPointId\` becomes \`null\`. The trip stays \`inProgress\` until /trip/endIf this was the last stop, no next stop is set and \`currentPickupPointId\` becomes \`null\`. The trip stays \`inProgress\` until \`/trip/end\`.
 
@@ -1121,7 +1166,7 @@ Errors: 409 if the stop is not the current arrivedErrors: 409 if the stop is not
 
 ### GET \`/trips/{id}/alerts\`
 
-Same alert object as the organization endpoint in 2.15. The driver app does not need to show this list. Query pickupPointId is optional. The records exist so the parent app can read them later.
+Same alert object as the organization endpoint in 2.15. The driver app lists the alerts already sent for this trip. Query: pickupPointIdSame alert object as the organization endpoint in 2.15. The driver app lists the alerts already sent for this trip. Query: \`pickupPointId\` (optional).
 
 ### Track rules
 
@@ -1131,7 +1176,9 @@ Same alert object as the organization endpoint in 2.15. The driver app does not 
 
 - /trip/end\`/trip/end\` is allowed only when every pickup point is completed\`/trip/end\` is allowed only when every pickup point is \`completed\`. Otherwise it returns 409.
 
-- Either the driver or the coordinator assigned to the trip can call arrive and complete. That check-in is the only thing that moves a stop. The dashboard cannot call these endpoints.
+- Either the driver or the coordinator assigned to the trip can call arrive and complete.
+
+- Each arrive and each complete also creates the parent notifications defined in Part 4, for every parent linked to a student on this trip.
 
 ### GET \`/trip/history\`
 
@@ -1152,43 +1199,271 @@ Query: startDateQuery: \`startDate\`, endDateQuery: \`startDate\`, \`endDate\`, 
 > }  
 > }
 
+# PART 4: PARENT MOBILE APP (\`/api/parents\`)
+
+The parent signs up and signs in with a phone number and password. The parent links one or more children by typing the studentCodeThe parent signs up and signs in with a phone number and password. The parent links one or more children by typing the \`studentCode\` the organization gave them. The home screen shows today's trip for each child and the status of every pickup point as the driver checks them.
+
+A student code may be linked to more than one parent account, so both guardians can follow the same child.
+
+## 4.1 Sign up
+
+### POST \`/signup\`
+
+> {  
+> "name": "Hassan",  
+> "phone": "+201222222222",  
+> "password": "123456",  
+> "studentCodes": \["STU-0001", "STU-0002"\]  
+> }
+
+| **Key**                      | **Type**         | **Required**              |
+|------------------------------|------------------|---------------------------|
+| name\`name\`                 | string           | yes                       |
+| phone\`phone\`               | string           | yes, unique among parents |
+| password\`password\`         | string           | yes, minimum 6            |
+| studentCodes\`studentCodes\` | array of strings | yes, at least one         |
+
+Each code must already exist. The parent cannot create a student. An unknown code returns 400, and errors\[\].fieldEach code must already exist. The parent cannot create a student. An unknown code returns 400, and \`errors\[\].field\` is studentCodesEach code must already exist. The parent cannot create a student. An unknown code returns 400, and \`errors\[\].field\` is \`studentCodes\`.
+
+Response 201: the same shape as login (4.2). The children are already linked.
+
+## 4.2 Login
+
+### POST \`/login\`
+
+> { "phone": "+201222222222", "password": "123456" }
+>
+> {  
+> "message": "success",  
+> "data": {  
+> "user": {  
+> "id": "pr1",  
+> "name": "Hassan",  
+> "phone": "+201222222222",  
+> "image": null  
+> },  
+> "token": "eyJhbGciOi..."  
+> }  
+> }
+
+401 for wrong credentials.
+
+## 4.3 Profile
+
+### GET \`/profile\`
+
+Returns { id, name, phone, image }Returns \`{ id, name, phone, image }\`. imageReturns \`{ id, name, phone, image }\`. \`image\` is an HTTPS URL or nullReturns \`{ id, name, phone, image }\`. \`image\` is an HTTPS URL or \`null\`.
+
+### PUT \`/profile\` (JSON, image per \*\*0.6\*\*)
+
+| **Key**              | **Type (request)**                 | **Type (response)**                      |
+|----------------------|------------------------------------|------------------------------------------|
+| name\`name\`         | string                             | string                                   |
+| phone\`phone\`       | string                             | string                                   |
+| password\`password\` | string, optional                   | never returned                           |
+| image\`image\`       | FileUpload\`FileUpload\`, optional | URL string or nullURL string or \`null\` |
+
+Omit imageOmit \`image\` or send nullOmit \`image\` or send \`null\` to keep the current photo. Response: the updated profile.
+
+## 4.4 Logout
+
+### POST \`/logout\`
+
+No body. Invalidates the token. Response: { "message": "success", "data": {} }No body. Invalidates the token. Response: \`{ "message": "success", "data": {} }\`.
+
+## 4.5 Children
+
+### GET \`/children\`
+
+The children linked to this parent.
+
+> {  
+> "message": "success",  
+> "data": \[  
+> {  
+> "id": "s1",  
+> "name": "Ahmed",  
+> "studentCode": "STU-0001",  
+> "image": "https://.../s1.png",  
+> "grade": "3",  
+> "classroom": "A",  
+> "organizationName": "Future School",  
+> "organizationNameAr": "مدرسة المستقبل",  
+> "pickupPointId": "p3"  
+> }  
+> \]  
+> }
+
+grade\`grade\`, classroom\`grade\`, \`classroom\`, organizationName\`grade\`, \`classroom\`, \`organizationName\`, organizationNameAr\`grade\`, \`classroom\`, \`organizationName\`, \`organizationNameAr\`, and pickupPointId\`grade\`, \`classroom\`, \`organizationName\`, \`organizationNameAr\`, and \`pickupPointId\` reflect the student's current organization. They are null\`grade\`, \`classroom\`, \`organizationName\`, \`organizationNameAr\`, and \`pickupPointId\` reflect the student's current organization. They are \`null\` when the student is not in an organization. pickupPointId\`grade\`, \`classroom\`, \`organizationName\`, \`organizationNameAr\`, and \`pickupPointId\` reflect the student's current organization. They are \`null\` when the student is not in an organization. \`pickupPointId\` is the stop on today's trip, or null\`grade\`, \`classroom\`, \`organizationName\`, \`organizationNameAr\`, and \`pickupPointId\` reflect the student's current organization. They are \`null\` when the student is not in an organization. \`pickupPointId\` is the stop on today's trip, or \`null\` when the student has no trip today.
+
+### POST \`/children\`
+
+Adds more children after sign up.
+
+> { "studentCodes": \["STU-0003"\] }
+
+At least one code. An unknown code returns 400. A code already linked to this parent returns 409. Response: the full children list, same as GET /childrenAt least one code. An unknown code returns 400. A code already linked to this parent returns 409. Response: the full children list, same as GET \`/children\`.
+
+### DELETE \`/children/{studentId}\`
+
+Unlinks that child from this parent. It does not delete the student and does not change studentCodeUnlinks that child from this parent. It does not delete the student and does not change \`studentCode\`. Response: { "message": "success", "data": {} }Unlinks that child from this parent. It does not delete the student and does not change \`studentCode\`. Response: \`{ "message": "success", "data": {} }\`. 404 if that student is not linked to this parent.
+
+## 4.6 Home
+
+### GET \`/home\`
+
+One entry per linked child. Each entry includes today's trips and every pickup point on that trip, with the status the driver has checked.
+
+> {  
+> "message": "success",  
+> "data": {  
+> "children": \[  
+> {  
+> "id": "s1",  
+> "name": "Ahmed",  
+> "studentCode": "STU-0001",  
+> "image": "https://.../s1.png",  
+> "trips": \[  
+> {  
+> "id": "t1",  
+> "rideName": "Morning Route 1",  
+> "rideNameAr": "رحلة الصباح 1",  
+> "rideType": "morning",  
+> "date": "2026-12-01",  
+> "startTime": "07:00",  
+> "status": "inProgress",  
+> "studentPickupPointId": "p3",  
+> "currentPickupPointId": "p2",  
+> "pickupPoints": \[  
+> {  
+> "id": "p1",  
+> "pickupPointName": "Gate 3",  
+> "pickupPointNameAr": "البوابة 3",  
+> "order": 1,  
+> "status": "completed",  
+> "isStudentStop": false,  
+> "arrivedAt": "2026-12-01T05:10:00Z",  
+> "completedAt": "2026-12-01T05:14:00Z"  
+> },  
+> {  
+> "id": "p2",  
+> "pickupPointName": "Gate 5",  
+> "pickupPointNameAr": "البوابة 5",  
+> "order": 2,  
+> "status": "arrived",  
+> "isStudentStop": false,  
+> "arrivedAt": "2026-12-01T05:22:00Z",  
+> "completedAt": null  
+> },  
+> {  
+> "id": "p3",  
+> "pickupPointName": "Main Street",  
+> "pickupPointNameAr": "الشارع الرئيسي",  
+> "order": 3,  
+> "status": "pending",  
+> "isStudentStop": true,  
+> "arrivedAt": null,  
+> "completedAt": null  
+> }  
+> \]  
+> }  
+> \]  
+> }  
+> \]  
+> }  
+> }
+
+- trips\`trips\` contains today's trips for that child. Morning and afternoon are separate items. It is \[\]\`trips\` contains today's trips for that child. Morning and afternoon are separate items. It is \`\[\]\` when the child has no trip today.
+
+- isStudentStop\`isStudentStop\` is true only for the pickup point that child is assigned to.
+
+- status\`status\` uses pending\`status\` uses \`pending\`, approaching\`status\` uses \`pending\`, \`approaching\`, arrived\`status\` uses \`pending\`, \`approaching\`, \`arrived\`, and completed\`status\` uses \`pending\`, \`approaching\`, \`arrived\`, and \`completed\`. It changes when the driver checks the stop in Part 3.
+
+- The parent cannot start a trip, check a stop, or edit a student.
+
+## 4.7 Notifications
+
+### GET \`/notifications\`
+
+Newest first. Query: studentIdNewest first. Query: \`studentId\` (optional), pageNewest first. Query: \`studentId\` (optional), \`page\`, limitNewest first. Query: \`studentId\` (optional), \`page\`, \`limit\`.
+
+> {  
+> "message": "success",  
+> "data": {  
+> "items": \[  
+> {  
+> "id": "pn1",  
+> "alertType": "driverComing",  
+> "studentId": "s1",  
+> "studentName": "Ahmed",  
+> "tripId": "t1",  
+> "rideName": "Morning Route 1",  
+> "rideNameAr": "رحلة الصباح 1",  
+> "pickupPointId": "p2",  
+> "pickupPointName": "Gate 5",  
+> "pickupPointNameAr": "البوابة 5",  
+> "order": 2,  
+> "createdAt": "2026-12-01T05:22:00Z"  
+> }  
+> \],  
+> "pagination": { "page": 1, "limit": 20, "total": 4, "totalPages": 1 }  
+> }  
+> }
+
+The server creates these when the driver checks a stop or starts the trip. Only parents linked to a student on that trip receive them.
+
+| **alertType\`alertType\`**   | **When**                                                                                                                                                                                                                                                         | **Meaning for the parent**                                         |
+|------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------|
+| driverComing\`driverComing\` | The driver marks **arrived**The driver marks \*\*arrived\*\* at the pickup point immediately before the child's stop (orderThe driver marks \*\*arrived\*\* at the pickup point immediately before the child's stop (\`order\` = the child's stop order minus 1) | The bus is at the previous stop and is coming to the child's stop  |
+| driverComing\`driverComing\` | The trip starts, and the child's stop is orderThe trip starts, and the child's stop is \`order\` 1 (there is no previous stop)                                                                                                                                   | The bus is on the way to the child's stop                          |
+| arrived\`arrived\`           | The driver marks **arrived**The driver marks \*\*arrived\*\* at the child's own pickup point                                                                                                                                                                     | The bus is now at the child's pickup point                         |
+| stopUpdated\`stopUpdated\`   | The driver marks arrived or complete on any other stop of the same trip                                                                                                                                                                                          | The track moved. The home screen shows the new status of that stop |
+
+On a driverComingOn a \`driverComing\` notification, pickupPointIdOn a \`driverComing\` notification, \`pickupPointId\` is the stop the bus is at (the previous stop). When the child is on the first stop and the trip has just started, pickupPointIdOn a \`driverComing\` notification, \`pickupPointId\` is the stop the bus is at (the previous stop). When the child is on the first stop and the trip has just started, \`pickupPointId\` is the child's stop.
+
+A parent with several children gets a separate notification per child, because each child can be assigned to a different stop.
+
 # Final Decisions and Pending Items
 
 ## Confirmed in the meeting
 
-9.  **Paths**\*\*Paths\*\*: PUT and DELETE use /x/{id}\*\*Paths\*\*: PUT and DELETE use \`/x/{id}\` everywhere. {id}\*\*Paths\*\*: PUT and DELETE use \`/x/{id}\` everywhere. \`{id}\` is a string.
+3.  **Paths**\*\*Paths\*\*: PUT and DELETE use /x/{id}\*\*Paths\*\*: PUT and DELETE use \`/x/{id}\` everywhere. {id}\*\*Paths\*\*: PUT and DELETE use \`/x/{id}\` everywhere. \`{id}\` is a string.
 
-10. **Settings**\*\*Settings\*\* is a single record with no {id}\*\*Settings\*\* is a single record with no \`{id}\`. DELETE resets it to defaults.
+4.  **Settings**\*\*Settings\*\* is a single record with no {id}\*\*Settings\*\* is a single record with no \`{id}\`. DELETE resets it to defaults.
 
-11. **Zones**\*\*Zones\*\* use an explicit zoneType\*\*Zones\*\* use an explicit \`zoneType\` field (circle\*\*Zones\*\* use an explicit \`zoneType\` field (\`circle\` or polygon\*\*Zones\*\* use an explicit \`zoneType\` field (\`circle\` or \`polygon\`).
+5.  **Zones**\*\*Zones\*\* use an explicit zoneType\*\*Zones\*\* use an explicit \`zoneType\` field (circle\*\*Zones\*\* use an explicit \`zoneType\` field (\`circle\` or polygon\*\*Zones\*\* use an explicit \`zoneType\` field (\`circle\` or \`polygon\`).
 
-12. **Trip statuses**\*\*Trip statuses\*\*: notStarted\*\*Trip statuses\*\*: \`notStarted\`, inProgress\*\*Trip statuses\*\*: \`notStarted\`, \`inProgress\`, finished\*\*Trip statuses\*\*: \`notStarted\`, \`inProgress\`, \`finished\`, canceled\*\*Trip statuses\*\*: \`notStarted\`, \`inProgress\`, \`finished\`, \`canceled\`.
+6.  **Trip statuses**\*\*Trip statuses\*\*: notStarted\*\*Trip statuses\*\*: \`notStarted\`, inProgress\*\*Trip statuses\*\*: \`notStarted\`, \`inProgress\`, finished\*\*Trip statuses\*\*: \`notStarted\`, \`inProgress\`, \`finished\`, canceled\*\*Trip statuses\*\*: \`notStarted\`, \`inProgress\`, \`finished\`, \`canceled\`.
 
-13. **Trip \`startTime\`**\*\*Trip \`startTime\`\*\* (HH:mm\*\*Trip \`startTime\`\*\* (\`HH:mm\`) is included.
+7.  **Trip \`startTime\`**\*\*Trip \`startTime\`\*\* (HH:mm\*\*Trip \`startTime\`\*\* (\`HH:mm\`) is included.
 
-14. **Invoice \`paidStatus\`**\*\*Invoice \`paidStatus\`\*\*: paid\*\*Invoice \`paidStatus\`\*\*: \`paid\` or unpaid\*\*Invoice \`paidStatus\`\*\*: \`paid\` or \`unpaid\` only. generate-invoice\*\*Invoice \`paidStatus\`\*\*: \`paid\` or \`unpaid\` only. \`generate-invoice\` is a **POST**\*\*Invoice \`paidStatus\`\*\*: \`paid\` or \`unpaid\` only. \`generate-invoice\` is a \*\*POST\*\*.
+8.  **Invoice \`paidStatus\`**\*\*Invoice \`paidStatus\`\*\*: paid\*\*Invoice \`paidStatus\`\*\*: \`paid\` or unpaid\*\*Invoice \`paidStatus\`\*\*: \`paid\` or \`unpaid\` only. generate-invoice\*\*Invoice \`paidStatus\`\*\*: \`paid\` or \`unpaid\` only. \`generate-invoice\` is a **POST**\*\*Invoice \`paidStatus\`\*\*: \`paid\` or \`unpaid\` only. \`generate-invoice\` is a \*\*POST\*\*.
 
-15. **Permission actions**\*\*Permission actions\*\*: view\*\*Permission actions\*\*: \`view\`, create\*\*Permission actions\*\*: \`view\`, \`create\`, update\*\*Permission actions\*\*: \`view\`, \`create\`, \`update\`, delete\*\*Permission actions\*\*: \`view\`, \`create\`, \`update\`, \`delete\`.
+9.  **Permission actions**\*\*Permission actions\*\*: view\*\*Permission actions\*\*: \`view\`, create\*\*Permission actions\*\*: \`view\`, \`create\`, update\*\*Permission actions\*\*: \`view\`, \`create\`, \`update\`, delete\*\*Permission actions\*\*: \`view\`, \`create\`, \`update\`, \`delete\`.
 
-16. **Org \`/role/permissions\`**\*\*Org \`/role/permissions\`\*\* is a separate, smaller list for organization features only.
+10. **Org \`/role/permissions\`**\*\*Org \`/role/permissions\`\*\* is a separate, smaller list for organization features only.
 
-17. **Mobile app**\*\*Mobile app\*\*: drivers and coordinators both log in on /api/drivers\*\*Mobile app\*\*: drivers and coordinators both log in on \`/api/drivers\` with phone and password. A trip has both a driver and a coordinator. Both see the trip and either can start or end it.
+11. **Mobile app**\*\*Mobile app\*\*: drivers and coordinators both log in on /api/drivers\*\*Mobile app\*\*: drivers and coordinators both log in on \`/api/drivers\` with phone and password. A trip has both a driver and a coordinator. Both see the trip and either can start or end it.
 
-18. **Mobile profile PUT**\*\*Mobile profile PUT\*\* editable fields: name\*\*Mobile profile PUT\*\* editable fields: \`name\`, phone\*\*Mobile profile PUT\*\* editable fields: \`name\`, \`phone\`, password\*\*Mobile profile PUT\*\* editable fields: \`name\`, \`phone\`, \`password\`, image\*\*Mobile profile PUT\*\* editable fields: \`name\`, \`phone\`, \`password\`, \`image\`.
+12. **Mobile profile PUT**\*\*Mobile profile PUT\*\* editable fields: name\*\*Mobile profile PUT\*\* editable fields: \`name\`, phone\*\*Mobile profile PUT\*\* editable fields: \`name\`, \`phone\`, password\*\*Mobile profile PUT\*\* editable fields: \`name\`, \`phone\`, \`password\`, image\*\*Mobile profile PUT\*\* editable fields: \`name\`, \`phone\`, \`password\`, \`image\`.
 
-19. **Dates**\*\*Dates\*\*: cuttingDate\*\*Dates\*\*: \`cuttingDate\` and collectDate\*\*Dates\*\*: \`cuttingDate\` and \`collectDate\` are full dates (YYYY-MM-DD\*\*Dates\*\*: \`cuttingDate\` and \`collectDate\` are full dates (\`YYYY-MM-DD\`). dueDuration\*\*Dates\*\*: \`cuttingDate\` and \`collectDate\` are full dates (\`YYYY-MM-DD\`). \`dueDuration\` is a number of days.
+13. **Dates**\*\*Dates\*\*: cuttingDate\*\*Dates\*\*: \`cuttingDate\` and collectDate\*\*Dates\*\*: \`cuttingDate\` and \`collectDate\` are full dates (YYYY-MM-DD\*\*Dates\*\*: \`cuttingDate\` and \`collectDate\` are full dates (\`YYYY-MM-DD\`). dueDuration\*\*Dates\*\*: \`cuttingDate\` and \`collectDate\` are full dates (\`YYYY-MM-DD\`). \`dueDuration\` is a number of days.
 
-20. **Files**\*\*Files\*\*: Base64 FileUpload\*\*Files\*\*: Base64 \`FileUpload\` in JSON on POST and PUT. Public HTTPS URLs on all responses.
+14. **Files**\*\*Files\*\*: Base64 FileUpload\*\*Files\*\*: Base64 \`FileUpload\` in JSON on POST and PUT. Public HTTPS URLs on all responses.
 
-21. **Language**\*\*Language\*\*: API messages (message\*\*Language\*\*: API messages (\`message\`, errors\*\*Language\*\*: API messages (\`message\`, \`errors\`) are English only and there is no Accept-Language\*\*Language\*\*: API messages (\`message\`, \`errors\`) are English only and there is no \`Accept-Language\` header. Data names are bilingual through the Ar\*\*Language\*\*: API messages (\`message\`, \`errors\`) are English only and there is no \`Accept-Language\` header. Data names are bilingual through the \`Ar\` keys (14).
+15. **Language**\*\*Language\*\*: API messages (message\*\*Language\*\*: API messages (\`message\`, errors\*\*Language\*\*: API messages (\`message\`, \`errors\`) are English only and there is no Accept-Language\*\*Language\*\*: API messages (\`message\`, \`errors\`) are English only and there is no \`Accept-Language\` header. Data names are bilingual through the Ar\*\*Language\*\*: API messages (\`message\`, \`errors\`) are English only and there is no \`Accept-Language\` header. Data names are bilingual through the \`Ar\` keys (14).
 
-22. **Arabic names**\*\*Arabic names\*\*: every display name has an Ar\*\*Arabic names\*\*: every display name has an \`Ar\` twin key (name\*\*Arabic names\*\*: every display name has an \`Ar\` twin key (\`name\` / nameAr\*\*Arabic names\*\*: every display name has an \`Ar\` twin key (\`name\` / \`nameAr\`, and so on). See 0.9.
+16. **Arabic names**\*\*Arabic names\*\*: every display name has an Ar\*\*Arabic names\*\*: every display name has an \`Ar\` twin key (name\*\*Arabic names\*\*: every display name has an \`Ar\` twin key (\`name\` / nameAr\*\*Arabic names\*\*: every display name has an \`Ar\` twin key (\`name\` / \`nameAr\`, and so on). See 0.9.
 
-23. **Lists**\*\*Lists\*\* use the filters and pagination defined in 0.4.
+17. **Lists**\*\*Lists\*\* use the filters and pagination defined in 0.4.
 
-24. **Typos fixed from the notes**\*\*Typos fixed from the notes\*\*: permissons\*\*Typos fixed from the notes\*\*: \`permissons\` to permissions\*\*Typos fixed from the notes\*\*: \`permissons\` to \`permissions\`, vehicelsNum\*\*Typos fixed from the notes\*\*: \`permissons\` to \`permissions\`, \`vehicelsNum\` to vehiclesNum\*\*Typos fixed from the notes\*\*: \`permissons\` to \`permissions\`, \`vehicelsNum\` to \`vehiclesNum\`, vehicels\*\*Typos fixed from the notes\*\*: \`permissons\` to \`permissions\`, \`vehicelsNum\` to \`vehiclesNum\`, \`vehicels\` to vehicles\*\*Typos fixed from the notes\*\*: \`permissons\` to \`permissions\`, \`vehicelsNum\` to \`vehiclesNum\`, \`vehicels\` to \`vehicles\`, inprogress\*\*Typos fixed from the notes\*\*: \`permissons\` to \`permissions\`, \`vehicelsNum\` to \`vehiclesNum\`, \`vehicels\` to \`vehicles\`, \`inprogress\` to inProgress\*\*Typos fixed from the notes\*\*: \`permissons\` to \`permissions\`, \`vehicelsNum\` to \`vehiclesNum\`, \`vehicels\` to \`vehicles\`, \`inprogress\` to \`inProgress\`, Respone\*\*Typos fixed from the notes\*\*: \`permissons\` to \`permissions\`, \`vehicelsNum\` to \`vehiclesNum\`, \`vehicels\` to \`vehicles\`, \`inprogress\` to \`inProgress\`, \`Respone\` to Response\*\*Typos fixed from the notes\*\*: \`permissons\` to \`permissions\`, \`vehicelsNum\` to \`vehiclesNum\`, \`vehicels\` to \`vehicles\`, \`inprogress\` to \`inProgress\`, \`Respone\` to \`Response\`.
+18. **Typos fixed from the notes**\*\*Typos fixed from the notes\*\*: permissons\*\*Typos fixed from the notes\*\*: \`permissons\` to permissions\*\*Typos fixed from the notes\*\*: \`permissons\` to \`permissions\`, vehicelsNum\*\*Typos fixed from the notes\*\*: \`permissons\` to \`permissions\`, \`vehicelsNum\` to vehiclesNum\*\*Typos fixed from the notes\*\*: \`permissons\` to \`permissions\`, \`vehicelsNum\` to \`vehiclesNum\`, vehicels\*\*Typos fixed from the notes\*\*: \`permissons\` to \`permissions\`, \`vehicelsNum\` to \`vehiclesNum\`, \`vehicels\` to vehicles\*\*Typos fixed from the notes\*\*: \`permissons\` to \`permissions\`, \`vehicelsNum\` to \`vehiclesNum\`, \`vehicels\` to \`vehicles\`, inprogress\*\*Typos fixed from the notes\*\*: \`permissons\` to \`permissions\`, \`vehicelsNum\` to \`vehiclesNum\`, \`vehicels\` to \`vehicles\`, \`inprogress\` to inProgress\*\*Typos fixed from the notes\*\*: \`permissons\` to \`permissions\`, \`vehicelsNum\` to \`vehiclesNum\`, \`vehicels\` to \`vehicles\`, \`inprogress\` to \`inProgress\`, Respone\*\*Typos fixed from the notes\*\*: \`permissons\` to \`permissions\`, \`vehicelsNum\` to \`vehiclesNum\`, \`vehicels\` to \`vehicles\`, \`inprogress\` to \`inProgress\`, \`Respone\` to Response\*\*Typos fixed from the notes\*\*: \`permissons\` to \`permissions\`, \`vehicelsNum\` to \`vehiclesNum\`, \`vehicels\` to \`vehicles\`, \`inprogress\` to \`inProgress\`, \`Respone\` to \`Response\`.
 
-25. Pickup point tracking: order is the track sequence. Each stop goes pending, then approaching, then arrived, then completed, and never backwards. The driver or coordinator checks in from the driver app. Start trip sets stop 1 to approaching. Arrived is the driver confirming they are at the current stop. Leave stop completes it and sets the next stop to approaching. An approaching alert is stored when the bus is one stop away. An arrived alert is stored when the driver checks in. Both are for the parent app, which is not in this release. Nothing is sent to parents yet.
+19. **Pickup point tracking**\*\*Pickup point tracking\*\*: order\*\*Pickup point tracking\*\*: \`order\` is the track sequence. Each stop has a status (pending\*\*Pickup point tracking\*\*: \`order\` is the track sequence. Each stop has a status (\`pending\`, approaching\*\*Pickup point tracking\*\*: \`order\` is the track sequence. Each stop has a status (\`pending\`, \`approaching\`, arrived\*\*Pickup point tracking\*\*: \`order\` is the track sequence. Each stop has a status (\`pending\`, \`approaching\`, \`arrived\`, completed\*\*Pickup point tracking\*\*: \`order\` is the track sequence. Each stop has a status (\`pending\`, \`approaching\`, \`arrived\`, \`completed\`). An approaching\*\*Pickup point tracking\*\*: \`order\` is the track sequence. Each stop has a status (\`pending\`, \`approaching\`, \`arrived\`, \`completed\`). An \`approaching\` alert fires when the bus is one stop away, and an arrived\*\*Pickup point tracking\*\*: \`order\` is the track sequence. Each stop has a status (\`pending\`, \`approaching\`, \`arrived\`, \`completed\`). An \`approaching\` alert fires when the bus is one stop away, and an \`arrived\` alert fires when the bus is at the stop. See 2.15 and 3.5.
+
+20. **Student identity**\*\*Student identity\*\*: studentCode\*\*Student identity\*\*: \`studentCode\` and the personal data are created once and stay the same when the student changes organization. The new organization chooses the existing student and sets grade, classroom, and zone. Only one organization has the student at a time.
+
+21. **Parent app**\*\*Parent app\*\*: sign up and sign in with phone and password. The parent links children by one or more student codes. The home screen shows each child's stops and their live status. driverComing\*\*Parent app\*\*: sign up and sign in with phone and password. The parent links children by one or more student codes. The home screen shows each child's stops and their live status. \`driverComing\` fires when the bus is at the stop before the child's stop. arrived\*\*Parent app\*\*: sign up and sign in with phone and password. The parent links children by one or more student codes. The home screen shows each child's stops and their live status. \`driverComing\` fires when the bus is at the stop before the child's stop. \`arrived\` fires when the bus is at the child's stop. stopUpdated\*\*Parent app\*\*: sign up and sign in with phone and password. The parent links children by one or more student codes. The home screen shows each child's stops and their live status. \`driverComing\` fires when the bus is at the stop before the child's stop. \`arrived\` fires when the bus is at the child's stop. \`stopUpdated\` fires for every other driver check on that trip.
 
 ## Pending
 

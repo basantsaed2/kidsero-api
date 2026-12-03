@@ -20,6 +20,24 @@ export const organizationStudentController = {
     }
   },
 
+  async searchExisting(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await studentsService.searchExisting(getOrgId(req), req.query);
+      sendSuccess(res, data);
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async addExisting(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await studentsService.addExisting(getOrgId(req), req.body);
+      sendSuccess(res, data);
+    } catch (err) {
+      next(err);
+    }
+  },
+
   async getById(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const data = await studentsService.getById(getOrgId(req), req.params.id as string);

@@ -5,7 +5,7 @@ import { prisma } from "../../prisma/client";
 import { UnauthorizedError } from "../errors/app-error";
 import { PermissionAction } from "../../config/constants";
 
-export type PanelType = "superadmin" | "organization" | "driver";
+export type PanelType = "superadmin" | "organization" | "driver" | "parent";
 
 export interface JwtPayload {
   sub: string;
@@ -151,6 +151,18 @@ export async function authenticate(
         throw new UnauthorizedError("Organization account is inactive");
       }
       organizationId = driver.organizationId;
+    } else if (decoded.panel === "parent") {
+      // Parents are platform-wide accounts: no organization context.
+      const parent = await prisma.parent.findUnique({
+        where: { id: decoded.sub },
+        select: { id: true },
+      });
+      if (!parent) {
+        throw new UnauthorizedError("Parent account no longer exists");
+      }
+      organizationId = null;
+    } else {
+      throw new UnauthorizedError("Invalid token payload");
     }
 
     req.user = {

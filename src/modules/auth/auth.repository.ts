@@ -40,6 +40,10 @@ export const authRepository = {
     });
   },
 
+  findParentByPhone(phone: string) {
+    return prisma.parent.findUnique({ where: { phone } });
+  },
+
   revokeToken(jti: string, panel: TokenPanel, expiresAt: Date) {
     return prisma.revokedToken.upsert({
       where: { jti },

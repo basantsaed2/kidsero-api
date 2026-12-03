@@ -1,29 +1,30 @@
 model Trip {
-  id             String        @id @default(uuid())
-  organizationId String        @map("organization_id")
-  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  rideName       String        @map("ride_name")
-  rideNameAr     String?       @map("ride_name_ar")
-  rideType       RideType      @map("ride_type")
-  frequency      Frequency
-  repeatType     RepeatType?   @map("repeat_type")
-  startDate      String        @map("start_date")
-  endDate        String?       @map("end_date")
-  startTime      String        @map("start_time")
-  isCanceled     Boolean       @default(false) @map("is_canceled")
-  driverId       String        @map("driver_id")
-  driver         Driver        @relation("TripDriver", fields: [driverId], references: [id], onDelete: Restrict)
-  coordinatorId  String?       @map("coordinator_id")
-  coordinator    Driver?       @relation("TripCoordinator", fields: [coordinatorId], references: [id], onDelete: SetNull)
-  vehicleId      String        @map("vehicle_id")
-  vehicle        Vehicle       @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
-  routeId        String        @map("route_id")
-  route          Route         @relation(fields: [routeId], references: [id], onDelete: Restrict)
-  createdAt      DateTime      @default(now()) @map("created_at")
-  updatedAt      DateTime      @updatedAt @map("updated_at")
-  students       TripStudent[]
-  runs           TripRun[]
-  alerts         TripAlert[]
+  id                  String               @id @default(uuid())
+  organizationId      String               @map("organization_id")
+  organization        Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rideName            String               @map("ride_name")
+  rideNameAr          String?              @map("ride_name_ar")
+  rideType            RideType             @map("ride_type")
+  frequency           Frequency
+  repeatType          RepeatType?          @map("repeat_type")
+  startDate           String               @map("start_date")
+  endDate             String?              @map("end_date")
+  startTime           String               @map("start_time")
+  isCanceled          Boolean              @default(false) @map("is_canceled")
+  driverId            String               @map("driver_id")
+  driver              Driver               @relation("TripDriver", fields: [driverId], references: [id], onDelete: Restrict)
+  coordinatorId       String?              @map("coordinator_id")
+  coordinator         Driver?              @relation("TripCoordinator", fields: [coordinatorId], references: [id], onDelete: SetNull)
+  vehicleId           String               @map("vehicle_id")
+  vehicle             Vehicle              @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  routeId             String               @map("route_id")
+  route               Route                @relation(fields: [routeId], references: [id], onDelete: Restrict)
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
+  students            TripStudent[]
+  runs                TripRun[]
+  alerts              TripAlert[]
+  parentNotifications ParentNotification[]
 
   @@index([organizationId])
   @@index([organizationId, rideType])
@@ -67,8 +68,9 @@ model TripRun {
   createdAt      DateTime     @default(now()) @map("created_at")
   updatedAt      DateTime     @updatedAt @map("updated_at")
 
-  pickupPoints TripRunPickupPoint[]
-  alerts       TripAlert[]
+  pickupPoints        TripRunPickupPoint[]
+  alerts              TripAlert[]
+  parentNotifications ParentNotification[]
 
   @@unique([tripId, date])
   @@index([organizationId])
@@ -99,8 +101,8 @@ model TripRunPickupPoint {
   @@map("trip_run_pickup_points")
 }
 
-/// Parent-app alert stored when a stop becomes approaching or arrived.
-/// Stored only; not sent in this release.
+/// Organization/driver alert created when a stop becomes approaching or arrived.
+/// Independent from the parent-app notifications (ParentNotification).
 model TripAlert {
   id            String      @id @default(uuid())
   runId         String      @map("run_id")

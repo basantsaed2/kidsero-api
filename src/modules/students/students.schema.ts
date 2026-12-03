@@ -28,5 +28,21 @@ export const updateStudentSchema = z.object({
   studentImage: fileUploadSchema.nullable().optional(),
 });
 
+/** GET /students/existing — name or exact studentCode; empty search → []. */
+export const existingStudentQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  search: z.string().optional(),
+});
+
+/** POST /students/add-existing — the new placement in the logged-in organization. */
+export const addExistingStudentSchema = z.object({
+  studentId: z.string().trim().min(1, "studentId is required"),
+  grade: z.string().trim().min(1, "Grade is required"),
+  classroom: z.string().trim().min(1, "Classroom is required"),
+  zoneId: z.string().trim().min(1, "Zone ID is required"),
+});
+
 export type CreateStudentInput = z.infer<typeof createStudentSchema>;
 export type UpdateStudentInput = z.infer<typeof updateStudentSchema>;
+export type AddExistingStudentInput = z.infer<typeof addExistingStudentSchema>;

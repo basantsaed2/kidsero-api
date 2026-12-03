@@ -47,6 +47,13 @@ enum AlertType {
   arrived
 }
 
+/// Parent-app notification type (contract v2 §0.7 / §4.7).
+enum ParentAlertType {
+  driverComing
+  arrived
+  stopUpdated
+}
+
 enum DriverType {
   driver
   coordinator
@@ -56,4 +63,5 @@ enum TokenPanel {
   superadmin
   organization
   driver
+  parent
 }

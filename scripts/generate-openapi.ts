@@ -124,10 +124,12 @@ function createdResponse(schema: JsonObject, description = "Created"): JsonObjec
 const securedSuperAdmin = [{ superadminAuth: [] }];
 const securedOrg = [{ orgAuth: [] }];
 const securedDriver = [{ driverAuth: [] }];
+const securedParent = [{ parentAuth: [] }];
 
 function securityForPath(p: string) {
   if (p.startsWith("/api/superadmin")) return securedSuperAdmin;
   if (p.startsWith("/api/organization")) return securedOrg;
+  if (p.startsWith("/api/parents")) return securedParent;
   return securedDriver;
 }
 
@@ -439,6 +441,95 @@ const examples = {
     nextPickupPoint: { pickupPointId: "p-3", order: 3, status: "approaching" },
     alert: { id: "al-3", alertType: "approaching", pickupPointId: "p-3" },
   },
+  existingStudent: {
+    id: "s-1",
+    studentCode: "STU-0001",
+    name: "Ahmed",
+    studentImage: "http://localhost:3000/uploads/students/s1.png",
+    parentNum: "+201200000000",
+    currentOrganization: { id: "o-1", name: "Future School", nameAr: "مدرسة المستقبل" },
+  },
+  parentUser: { id: "pr-1", name: "Hassan", phone: "+201222222222", image: null },
+  parentChild: {
+    id: "s-1",
+    name: "Ahmed",
+    studentCode: "STU-0001",
+    image: "http://localhost:3000/uploads/students/s1.png",
+    grade: "3",
+    classroom: "A",
+    organizationName: "Future School",
+    organizationNameAr: "مدرسة المستقبل",
+    pickupPointId: "p-3",
+  },
+  parentHome: {
+    children: [
+      {
+        id: "s-1",
+        name: "Ahmed",
+        studentCode: "STU-0001",
+        image: "http://localhost:3000/uploads/students/s1.png",
+        trips: [
+          {
+            id: "run-1",
+            rideName: "Morning Route 1",
+            rideNameAr: "رحلة الصباح 1",
+            rideType: "morning",
+            date: "2026-12-01",
+            startTime: "07:00",
+            status: "inProgress",
+            studentPickupPointId: "p-3",
+            currentPickupPointId: "p-2",
+            pickupPoints: [
+              {
+                id: "p-1",
+                pickupPointName: "Gate 3",
+                pickupPointNameAr: "البوابة 3",
+                order: 1,
+                status: "completed",
+                isStudentStop: false,
+                arrivedAt: "2026-12-01T05:10:00Z",
+                completedAt: "2026-12-01T05:14:00Z",
+              },
+              {
+                id: "p-2",
+                pickupPointName: "Gate 5",
+                pickupPointNameAr: "البوابة 5",
+                order: 2,
+                status: "arrived",
+                isStudentStop: false,
+                arrivedAt: "2026-12-01T05:22:00Z",
+                completedAt: null,
+              },
+              {
+                id: "p-3",
+                pickupPointName: "Main Street",
+                pickupPointNameAr: "الشارع الرئيسي",
+                order: 3,
+                status: "pending",
+                isStudentStop: true,
+                arrivedAt: null,
+                completedAt: null,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  parentNotification: {
+    id: "pn-1",
+    alertType: "driverComing",
+    studentId: "s-1",
+    studentName: "Ahmed",
+    tripId: "run-1",
+    rideName: "Morning Route 1",
+    rideNameAr: "رحلة الصباح 1",
+    pickupPointId: "p-2",
+    pickupPointName: "Gate 5",
+    pickupPointNameAr: "البوابة 5",
+    order: 2,
+    createdAt: "2026-12-01T05:22:00Z",
+  },
 };
 
 function buildCrudPaths(opts: {
@@ -549,6 +640,12 @@ const components: JsonObject = {
       scheme: "bearer",
       bearerFormat: "JWT",
       description: "JWT Bearer token returned from /api/drivers/login",
+    },
+    parentAuth: {
+      type: "http",
+      scheme: "bearer",
+      bearerFormat: "JWT",
+      description: "JWT Bearer token returned from /api/parents/login or /api/parents/signup",
     },
   },
   schemas: {
@@ -1095,6 +1192,173 @@ const components: JsonObject = {
             },
           },
         },
+      },
+    },
+    ExistingStudent: {
+      type: "object",
+      required: ["id", "studentCode", "name", "studentImage", "parentNum", "currentOrganization"],
+      properties: {
+        id: { type: "string" },
+        studentCode: { type: "string" },
+        name: { type: "string" },
+        studentImage: { type: "string", format: "uri", nullable: true },
+        parentNum: { type: "string" },
+        currentOrganization: {
+          type: "object",
+          nullable: true,
+          required: ["id", "name", "nameAr"],
+          properties: {
+            id: { type: "string" },
+            name: { type: "string" },
+            nameAr: { type: "string" },
+          },
+        },
+      },
+    },
+    ParentUser: {
+      type: "object",
+      required: ["id", "name", "phone", "image"],
+      properties: {
+        id: { type: "string", readOnly: true },
+        name: { type: "string" },
+        phone: { type: "string" },
+        image: { type: "string", format: "uri", nullable: true },
+      },
+    },
+    ParentLoginResponse: {
+      type: "object",
+      required: ["user", "token"],
+      properties: {
+        user: ref("ParentUser"),
+        token: { type: "string" },
+      },
+    },
+    ParentChild: {
+      type: "object",
+      required: [
+        "id",
+        "name",
+        "studentCode",
+        "image",
+        "grade",
+        "classroom",
+        "organizationName",
+        "organizationNameAr",
+        "pickupPointId",
+      ],
+      properties: {
+        id: { type: "string" },
+        name: { type: "string" },
+        studentCode: { type: "string" },
+        image: { type: "string", format: "uri", nullable: true },
+        grade: { type: "string", nullable: true },
+        classroom: { type: "string", nullable: true },
+        organizationName: { type: "string", nullable: true },
+        organizationNameAr: { type: "string", nullable: true },
+        pickupPointId: { type: "string", nullable: true },
+      },
+    },
+    ParentHomeTrip: {
+      type: "object",
+      required: [
+        "id",
+        "rideName",
+        "rideNameAr",
+        "rideType",
+        "date",
+        "startTime",
+        "status",
+        "studentPickupPointId",
+        "currentPickupPointId",
+        "pickupPoints",
+      ],
+      properties: {
+        id: { type: "string", description: "trip_run id (same as the driver app)" },
+        rideName: { type: "string" },
+        rideNameAr: { type: "string", nullable: true },
+        rideType: { type: "string", enum: ["morning", "afternoon"] },
+        date: { type: "string", format: "date" },
+        startTime: { type: "string", example: "07:00" },
+        status: { type: "string", enum: ["notStarted", "inProgress", "finished", "canceled"] },
+        studentPickupPointId: { type: "string", nullable: true },
+        currentPickupPointId: { type: "string", nullable: true },
+        pickupPoints: {
+          type: "array",
+          items: {
+            type: "object",
+            required: [
+              "id",
+              "pickupPointName",
+              "pickupPointNameAr",
+              "order",
+              "status",
+              "isStudentStop",
+              "arrivedAt",
+              "completedAt",
+            ],
+            properties: {
+              id: { type: "string" },
+              pickupPointName: { type: "string" },
+              pickupPointNameAr: { type: "string", nullable: true },
+              order: { type: "integer" },
+              status: { type: "string", enum: ["pending", "approaching", "arrived", "completed"] },
+              isStudentStop: { type: "boolean" },
+              arrivedAt: { type: "string", format: "date-time", nullable: true },
+              completedAt: { type: "string", format: "date-time", nullable: true },
+            },
+          },
+        },
+      },
+    },
+    ParentHome: {
+      type: "object",
+      required: ["children"],
+      properties: {
+        children: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["id", "name", "studentCode", "image", "trips"],
+            properties: {
+              id: { type: "string" },
+              name: { type: "string" },
+              studentCode: { type: "string" },
+              image: { type: "string", format: "uri", nullable: true },
+              trips: { type: "array", items: ref("ParentHomeTrip") },
+            },
+          },
+        },
+      },
+    },
+    ParentNotification: {
+      type: "object",
+      required: [
+        "id",
+        "alertType",
+        "studentId",
+        "studentName",
+        "tripId",
+        "rideName",
+        "rideNameAr",
+        "pickupPointId",
+        "pickupPointName",
+        "pickupPointNameAr",
+        "order",
+        "createdAt",
+      ],
+      properties: {
+        id: { type: "string" },
+        alertType: { type: "string", enum: ["driverComing", "arrived", "stopUpdated"] },
+        studentId: { type: "string" },
+        studentName: { type: "string" },
+        tripId: { type: "string", description: "trip_run id (same as GET /home)" },
+        rideName: { type: "string" },
+        rideNameAr: { type: "string", nullable: true },
+        pickupPointId: { type: "string" },
+        pickupPointName: { type: "string" },
+        pickupPointNameAr: { type: "string", nullable: true },
+        order: { type: "integer" },
+        createdAt: { type: "string", format: "date-time" },
       },
     },
     TripAlertItem: {
@@ -2230,6 +2494,7 @@ const paths: JsonObject = {
     ],
     createBodySchema: {
       type: "object",
+      description: "Creates a brand new student (person). studentCode is generated by the server.",
       required: ["name", "grade", "classroom", "zoneId", "parentNum"],
       properties: {
         name: { type: "string" },
@@ -2260,6 +2525,46 @@ const paths: JsonObject = {
     },
     updateExample: { classroom: "B" },
   }),
+  "/api/organization/students/existing": {
+    get: {
+      tags: ["Organization / Students"],
+      summary: "Find existing students that are NOT in this organization (name or exact studentCode)",
+      description:
+        "Students in another organization or in none. An empty search returns an empty list. Permission: students view.",
+      parameters: paginationQueryParams,
+      responses: {
+        ...okResponse(
+          envelope({ type: "array", items: ref("ExistingStudent") }, [examples.existingStudent])
+        ),
+        ...errorResponses([400, 401, 403]),
+      },
+    },
+  },
+  "/api/organization/students/add-existing": {
+    post: {
+      tags: ["Organization / Students"],
+      summary: "Add an existing student to this organization",
+      description:
+        "Sets the placement (grade, classroom, zone) in this organization; id, studentCode, name, studentImage and parentNum never change. A student in another organization is moved (409 if on an inProgress trip there). Permission: students create.",
+      requestBody: jsonBody(
+        {
+          type: "object",
+          required: ["studentId", "grade", "classroom", "zoneId"],
+          properties: {
+            studentId: { type: "string" },
+            grade: { type: "string" },
+            classroom: { type: "string" },
+            zoneId: { type: "string" },
+          },
+        },
+        { studentId: "s-1", grade: "5", classroom: "A", zoneId: "z-9" }
+      ),
+      responses: {
+        ...okResponse(envelope(ref("Student"), examples.student)),
+        ...errorResponses([400, 401, 403, 404, 409]),
+      },
+    },
+  },
   ...buildCrudPaths({
     basePath: "/api/organization/pickup-points",
     tag: "Organization / Pickup Points",
@@ -2786,13 +3091,178 @@ const paths: JsonObject = {
       },
     },
   },
+
+  // ── Parent App ────────────────────────────────────────────────────────────
+  "/api/parents/signup": {
+    post: {
+      tags: ["Parent App / Auth"],
+      summary: "Parent sign up with one or more student codes",
+      security: [],
+      requestBody: jsonBody(
+        {
+          type: "object",
+          required: ["name", "phone", "password", "studentCodes"],
+          properties: {
+            name: { type: "string" },
+            phone: { type: "string", description: "Unique among parents" },
+            password: { type: "string", minLength: 6 },
+            studentCodes: { type: "array", minItems: 1, items: { type: "string" } },
+          },
+        },
+        { name: "Hassan", phone: "+201222222222", password: "123456", studentCodes: ["STU-0001"] }
+      ),
+      responses: {
+        ...createdResponse(
+          envelope(ref("ParentLoginResponse"), { user: examples.parentUser, token: "eyJhbGciOiJIUzI1NiIs..." })
+        ),
+        ...errorResponses([400, 409]),
+      },
+    },
+  },
+  "/api/parents/login": {
+    post: {
+      tags: ["Parent App / Auth"],
+      summary: "Parent login",
+      security: [],
+      requestBody: jsonBody(
+        {
+          type: "object",
+          required: ["phone", "password"],
+          properties: {
+            phone: { type: "string" },
+            password: { type: "string", minLength: 1 },
+          },
+        },
+        { phone: "+201222222222", password: "123456" }
+      ),
+      responses: {
+        ...okResponse(
+          envelope(ref("ParentLoginResponse"), { user: examples.parentUser, token: "eyJhbGciOiJIUzI1NiIs..." })
+        ),
+        ...errorResponses([400, 401]),
+      },
+    },
+  },
+  "/api/parents/logout": {
+    post: {
+      tags: ["Parent App / Auth"],
+      summary: "Logout parent (revokes token jti)",
+      responses: {
+        ...okResponse(envelope({ type: "object" }, {})),
+        ...errorResponses([401, 403]),
+      },
+    },
+  },
+  "/api/parents/profile": {
+    get: {
+      tags: ["Parent App / Profile"],
+      summary: "Get parent profile",
+      responses: {
+        ...okResponse(envelope(ref("ParentUser"), examples.parentUser)),
+        ...errorResponses([401, 403, 404]),
+      },
+    },
+    put: {
+      tags: ["Parent App / Profile"],
+      summary: "Update parent profile",
+      requestBody: jsonBody(
+        {
+          type: "object",
+          properties: {
+            name: { type: "string" },
+            phone: { type: "string" },
+            password: { type: "string", minLength: 6 },
+            image: { allOf: [ref("FileUpload")], nullable: true },
+          },
+        },
+        { name: "Hassan Ali" }
+      ),
+      responses: {
+        ...okResponse(envelope(ref("ParentUser"), examples.parentUser)),
+        ...errorResponses([400, 401, 403, 404, 409]),
+      },
+    },
+  },
+  "/api/parents/children": {
+    get: {
+      tags: ["Parent App / Children"],
+      summary: "List the children linked to this parent",
+      responses: {
+        ...okResponse(envelope({ type: "array", items: ref("ParentChild") }, [examples.parentChild])),
+        ...errorResponses([401, 403]),
+      },
+    },
+    post: {
+      tags: ["Parent App / Children"],
+      summary: "Link more children by student code",
+      requestBody: jsonBody(
+        {
+          type: "object",
+          required: ["studentCodes"],
+          properties: {
+            studentCodes: { type: "array", minItems: 1, items: { type: "string" } },
+          },
+        },
+        { studentCodes: ["STU-0003"] }
+      ),
+      responses: {
+        ...okResponse(envelope({ type: "array", items: ref("ParentChild") }, [examples.parentChild])),
+        ...errorResponses([400, 401, 403, 409]),
+      },
+    },
+  },
+  "/api/parents/children/{studentId}": {
+    delete: {
+      tags: ["Parent App / Children"],
+      summary: "Unlink a child from this parent (the student is not deleted)",
+      parameters: [pathParam("studentId", "Student UUID")],
+      responses: {
+        ...okResponse(envelope({ type: "object" }, {})),
+        ...errorResponses([401, 403, 404]),
+      },
+    },
+  },
+  "/api/parents/home": {
+    get: {
+      tags: ["Parent App / Home"],
+      summary: "Today's trips per child with every pickup point status",
+      responses: {
+        ...okResponse(envelope(ref("ParentHome"), examples.parentHome)),
+        ...errorResponses([401, 403]),
+      },
+    },
+  },
+  "/api/parents/notifications": {
+    get: {
+      tags: ["Parent App / Notifications"],
+      summary: "Stored parent notifications, newest first",
+      parameters: [
+        queryParam("studentId", { type: "string" }, "Only this child's notifications (404 if not linked)"),
+        queryParam("page", { type: "integer", minimum: 1, default: 1 }, "Page number"),
+        queryParam("limit", { type: "integer", minimum: 1, maximum: 100, default: 20 }, "Page size"),
+      ],
+      responses: {
+        ...okResponse(paginated("ParentNotification", examples.parentNotification)),
+        ...errorResponses([400, 401, 403, 404]),
+      },
+    },
+  },
 };
+
+// Contract v2 §2.8: DELETE removes the student from this organization only.
+{
+  const studentItem = paths["/api/organization/students/{id}"] as Record<string, Record<string, unknown>>;
+  studentItem.delete!.summary = "Remove student from this organization (the person and studentCode stay)";
+  studentItem.delete!.description =
+    "Sets organizationId, grade, classroom and zoneId to null. 409 while the student is on an active (not finished or canceled) trip of this organization.";
+  studentItem.put!.summary = "Update student placement and personal data (studentCode cannot change)";
+}
 
 const openApiDoc: JsonObject = {
   openapi: "3.0.3",
   info: {
     title: "Kidsero API",
-    version: "1.2.0",
+    version: "2.0.0",
     description: "Multi-tenant school-bus and trip management backend API.",
   },
   servers: [
@@ -2809,6 +3279,7 @@ const openApiDoc: JsonObject = {
     { name: "Super Admin" },
     { name: "Organization" },
     { name: "Driver App" },
+    { name: "Parent App" },
   ],
   paths,
   components,
@@ -2851,7 +3322,13 @@ function collectExpressRoutes(
 for (const [p, pathItem] of Object.entries(paths)) {
   const panelSecurity = securityForPath(p);
   for (const op of Object.values(pathItem as Record<string, Record<string, unknown>>)) {
-    if (op.security === undefined || op.security === securedSuperAdmin || op.security === securedOrg || op.security === securedDriver) {
+    if (
+      op.security === undefined ||
+      op.security === securedSuperAdmin ||
+      op.security === securedOrg ||
+      op.security === securedDriver ||
+      op.security === securedParent
+    ) {
       op.security = panelSecurity;
     } else if (Array.isArray(op.security) && op.security.length > 0 && "secured" in (op.security[0] as Record<string, unknown>)) {
       op.security = panelSecurity;
@@ -2872,7 +3349,7 @@ async function main() {
   const expressRoutes = collectExpressRoutes(stack);
 
   const openApiRoutes = new Set<string>();
-  const countsByPanel = { superadmin: 0, organization: 0, drivers: 0 };
+  const countsByPanel = { superadmin: 0, organization: 0, drivers: 0, parents: 0 };
 
   for (const [p, methodsObj] of Object.entries(paths)) {
     for (const m of Object.keys(methodsObj as Record<string, unknown>)) {
@@ -2881,6 +3358,7 @@ async function main() {
       if (p.startsWith("/api/superadmin")) countsByPanel.superadmin++;
       else if (p.startsWith("/api/organization")) countsByPanel.organization++;
       else if (p.startsWith("/api/drivers")) countsByPanel.drivers++;
+      else if (p.startsWith("/api/parents")) countsByPanel.parents++;
     }
   }
 

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { ConflictError } from "../../core/errors/app-error";
 import { prisma, forTenant } from "../../prisma/client";
+import { createParentNotifications } from "../parents/parent-notifications";
 
 const runListInclude = {
   trip: {
@@ -286,6 +287,14 @@ export const driverAppRepository = {
             })),
           },
         },
+      });
+
+      // Parent app (contract v2 §4.7): driverComing for children whose stop is order 1.
+      await createParentNotifications(tx, {
+        organizationId,
+        tripId: run.tripId,
+        runId,
+        event: { kind: "start", firstStop: { pickupPointId: firstStopId, order: stops[0]!.order } },
       });
 
       return { started: true, currentPickupPointId: firstStopId };

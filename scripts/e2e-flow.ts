@@ -852,6 +852,519 @@ async function main() {
     () => request("GET", "/api/drivers/profile", { token: drv2Login.token })
   );
 
+  // ── 6. Contract v2: global students ───────────────────────────────────────
+  // NOTE: the shared login rate limiter allows 10 attempts / 15 min per IP.
+  // This flow uses exactly 10 (5 logins above + 4 parent signups + 1 parent
+  // login below), so run it at most once per 15 minutes.
+  type StudentRes = {
+    id: string;
+    studentCode: string;
+    name: string;
+    parentNum: string;
+    grade: string | null;
+    classroom: string | null;
+    zoneId: string | null;
+    studentImage: string | null;
+  };
+  type ExistingRes = Array<{
+    id: string;
+    studentCode: string;
+    name: string;
+    currentOrganization: { id: string; name: string; nameAr: string } | null;
+  }>;
+  const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
+  const s1 = await check<StudentRes>("6.0a Org 1 GET student 1", 200, () =>
+    request("GET", `/api/organization/students/${student1.id}`, { token: orgToken })
+  );
+  const s2 = await check<StudentRes>("6.0b Org 1 GET student 2", 200, () =>
+    request("GET", `/api/organization/students/${student2.id}`, { token: orgToken })
+  );
+
+  const studentN = await check<StudentRes>("6.1 Org 2 creates student Nour", 201, () =>
+    request("POST", "/api/organization/students", {
+      token: org2Token,
+      body: { name: `Nour ${ts}`, grade: "2", classroom: "C", zoneId: zone.id, parentNum: "+201500000003" },
+    })
+  );
+
+  await check<ExistingRes>("6.2 Existing search: empty search -> []", 200, () =>
+    request("GET", "/api/organization/students/existing?search=", { token: orgToken }),
+    (d) => {
+      if (!Array.isArray(d) || d.length !== 0) throw new Error(`Expected [], got ${JSON.stringify(d)}`);
+    }
+  );
+
+  await check<ExistingRes>("6.3 Existing search by name finds a student of another org", 200, () =>
+    request("GET", `/api/organization/students/existing?search=${encodeURIComponent(`Nour ${ts}`)}`, { token: orgToken }),
+    (d) => {
+      const hit = d.find((s) => s.id === studentN.id);
+      if (!hit || hit.currentOrganization?.name !== `Org2 ${ts}`) {
+        throw new Error(`Nour not found with currentOrganization Org2: ${JSON.stringify(d)}`);
+      }
+    }
+  );
+
+  await check<ExistingRes>("6.4 Existing search never lists this org's own students (exact code)", 200, () =>
+    request("GET", `/api/organization/students/existing?search=${encodeURIComponent(s1.studentCode)}`, { token: orgToken }),
+    (d) => {
+      if (d.some((s) => s.id === student1.id)) throw new Error("Own student listed in /existing");
+    }
+  );
+
+  const zed = await check<StudentRes>("6.5a Org 1 creates student Zed", 201, () =>
+    request("POST", "/api/organization/students", {
+      token: orgToken,
+      body: { name: `Zed ${ts}`, grade: "1", classroom: "A", zoneId: zone.id, parentNum: "+201500000004" },
+    })
+  );
+  await check("6.5b DELETE removes Zed from org 1 only", 200, () =>
+    request("DELETE", `/api/organization/students/${zed.id}`, { token: orgToken })
+  );
+  await checkNegative("6.5c Removed student is 404 for org 1", 404, () =>
+    request("GET", `/api/organization/students/${zed.id}`, { token: orgToken })
+  );
+  await check<ExistingRes>("6.5d Exact-code search finds the person in no organization", 200, () =>
+    request("GET", `/api/organization/students/existing?search=${encodeURIComponent(zed.studentCode)}`, { token: org2Token }),
+    (d) => {
+      const hit = d.find((s) => s.id === zed.id);
+      if (!hit || hit.currentOrganization !== null || hit.studentCode !== zed.studentCode) {
+        throw new Error(`Zed not found with currentOrganization null: ${JSON.stringify(d)}`);
+      }
+    }
+  );
+  await check<ExistingRes>("6.5e Partial code is not an exact-code match", 200, () =>
+    request("GET", `/api/organization/students/existing?search=${encodeURIComponent(zed.studentCode.slice(0, -1))}`, { token: org2Token }),
+    (d) => {
+      if (d.some((s) => s.id === zed.id)) throw new Error("Partial studentCode matched");
+    }
+  );
+
+  await checkNegative("6.6 add-existing: unknown studentId -> 404", 404, () =>
+    request("POST", "/api/organization/students/add-existing", {
+      token: org2Token,
+      body: { studentId: "00000000-0000-0000-0000-000000000000", grade: "1", classroom: "A", zoneId: zone.id },
+    })
+  );
+  await checkNegative("6.7 add-existing: already in this org -> 409", 409, () =>
+    request("POST", "/api/organization/students/add-existing", {
+      token: orgToken,
+      body: { studentId: student1.id, grade: "1", classroom: "A", zoneId: zone.id },
+    })
+  );
+
+  const city2 = await check<{ id: string }>("6.8a Create a 2nd city", 201, () =>
+    request("POST", "/api/superadmin/city", {
+      token: saToken,
+      body: { name: `City2 ${ts}`, nameAr: `مدينة2 ${ts}`, countryId: country.id },
+    })
+  );
+  const zoneOtherCity = await check<{ id: string }>("6.8b Create a zone in the 2nd city", 201, () =>
+    request("POST", "/api/superadmin/zones", {
+      token: saToken,
+      body: {
+        name: `Zone2 ${ts}`,
+        nameAr: `منطقة2 ${ts}`,
+        cityId: city2.id,
+        zoneType: "circle",
+        centerOfCoverageArea: { lat: 31.2, lng: 29.9 },
+        coverageAreaRadius: 1000,
+      },
+    })
+  );
+  await checkNegative("6.8c add-existing: zone outside this org's city -> 400", 400, () =>
+    request("POST", "/api/organization/students/add-existing", {
+      token: orgToken,
+      body: { studentId: studentN.id, grade: "1", classroom: "A", zoneId: zoneOtherCity.id },
+    })
+  );
+
+  await checkNegative("6.9 add-existing: student on an inProgress trip of the old org -> 409", 409, () =>
+    request("POST", "/api/organization/students/add-existing", {
+      token: org2Token,
+      body: { studentId: student1.id, grade: "1", classroom: "A", zoneId: zone.id },
+    })
+  );
+
+  await check<StudentRes>("6.10 add-existing: student in no org joins org 1, identity unchanged", 200, () =>
+    request("POST", "/api/organization/students/add-existing", {
+      token: orgToken,
+      body: { studentId: zed.id, grade: "6", classroom: "D", zoneId: zone.id },
+    }),
+    (d) => {
+      if (d.id !== zed.id || d.studentCode !== zed.studentCode || d.name !== zed.name || d.parentNum !== zed.parentNum) {
+        throw new Error(`Identity changed: ${JSON.stringify(d)}`);
+      }
+      if (d.grade !== "6" || d.classroom !== "D") throw new Error("Placement not applied");
+    }
+  );
+
+  await check<StudentRes>("6.11a Transfer Nour from org 2 to org 1, identity unchanged", 200, () =>
+    request("POST", "/api/organization/students/add-existing", {
+      token: orgToken,
+      body: { studentId: studentN.id, grade: "3", classroom: "A", zoneId: zone.id },
+    }),
+    (d) => {
+      if (d.studentCode !== studentN.studentCode || d.name !== studentN.name || d.parentNum !== studentN.parentNum) {
+        throw new Error(`Identity changed: ${JSON.stringify(d)}`);
+      }
+    }
+  );
+  await checkNegative("6.11b Org 2 lost Nour -> GET 404", 404, () =>
+    request("GET", `/api/organization/students/${studentN.id}`, { token: org2Token })
+  );
+
+  await checkNegative("6.12a Isolation: org 2 PUT org 1 student -> 404", 404, () =>
+    request("PUT", `/api/organization/students/${student1.id}`, { token: org2Token, body: { name: "Hacked" } })
+  );
+  await checkNegative("6.12b Isolation: org 2 DELETE org 1 student -> 404", 404, () =>
+    request("DELETE", `/api/organization/students/${student1.id}`, { token: org2Token })
+  );
+  await check<{ items: Array<{ id: string }> }>("6.12c Isolation: org 2 list excludes org 1 students", 200, () =>
+    request("GET", "/api/organization/students?limit=100", { token: org2Token }),
+    (d) => {
+      if (d.items.some((s) => [student1.id, student2.id, studentN.id, zed.id].includes(s.id))) {
+        throw new Error("Org 2 list leaked org 1 students");
+      }
+    }
+  );
+
+  // Finish trip 2 (before any parent exists, so it creates no parent notifications)
+  for (const [label, path, ppId] of [
+    ["arrive stop 1", "/api/drivers/trip/pickup-point/arrive", pp1.id],
+    ["complete stop 1", "/api/drivers/trip/pickup-point/complete", pp1.id],
+    ["arrive stop 2", "/api/drivers/trip/pickup-point/arrive", pp2.id],
+    ["complete stop 2", "/api/drivers/trip/pickup-point/complete", pp2.id],
+  ] as const) {
+    await check(`6.13 Trip 2 ${label}`, 200, () =>
+      request("POST", path, { token: drvToken, body: { tripId: run2Id, pickupPointId: ppId } })
+    );
+  }
+  await check("6.13 Trip 2 end", 200, () =>
+    request("POST", "/api/drivers/trip/end", { token: drvToken, body: { tripId: run2Id } })
+  );
+
+  // Delete-from-org 409 and transfer cleanup, using a notStarted trip tomorrow
+  const trip4 = await check<{ id: string }>("6.14a Create trip 4 (tomorrow) with student 2", 201, () =>
+    request("POST", "/api/organization/trips", {
+      token: orgToken,
+      body: {
+        rideName: `Tomorrow ${ts}`,
+        rideType: "morning",
+        frequency: "once",
+        startDate: tomorrow,
+        startTime: "07:30",
+        driverId: driver1.id,
+        vehicleId: vehicle.id,
+        routeId: route.id,
+        students: [{ studentId: student2.id, pickupPointId: pp2.id }],
+      },
+    })
+  );
+  await checkNegative("6.14b DELETE student on an active trip of this org -> 409", 409, () =>
+    request("DELETE", `/api/organization/students/${student2.id}`, { token: orgToken })
+  );
+  await check<StudentRes>("6.14c Transfer student 2 to org 2 (no inProgress run)", 200, () =>
+    request("POST", "/api/organization/students/add-existing", {
+      token: org2Token,
+      body: { studentId: student2.id, grade: "4", classroom: "B", zoneId: zone.id },
+    })
+  );
+  await check<{ students: Array<{ id: string }> }>("6.14d Old org's notStarted trip lost the student", 200, () =>
+    request("GET", `/api/organization/trips/${trip4.id}`, { token: orgToken }),
+    (d) => {
+      if (d.students.some((s) => s.id === student2.id)) throw new Error("Student still on trip 4");
+    }
+  );
+  await check<{ students: Array<{ id: string }> }>("6.14e Old org's finished trip keeps the history row", 200, () =>
+    request("GET", `/api/organization/trips/${trip.id}`, { token: orgToken }),
+    (d) => {
+      if (!d.students.some((s) => s.id === student2.id)) throw new Error("History row removed from trip 1");
+    }
+  );
+  await check<StudentRes>("6.14f Move student 2 back to org 1", 200, () =>
+    request("POST", "/api/organization/students/add-existing", {
+      token: orgToken,
+      body: { studentId: student2.id, grade: "4", classroom: "B", zoneId: zone.id },
+    })
+  );
+
+  // ── 7. Contract v2: parent app ────────────────────────────────────────────
+  type ParentChildRes = Array<{
+    id: string;
+    studentCode: string;
+    grade: string | null;
+    organizationName: string | null;
+    organizationNameAr: string | null;
+    pickupPointId: string | null;
+  }>;
+  type NotificationPage = {
+    items: Array<{ studentId: string; alertType: string; pickupPointId: string; tripId: string; order: number }>;
+    pagination: { page: number; limit: number; total: number; totalPages: number };
+  };
+  const parentAPhone = `+2016${String(ts).slice(-8)}`;
+  const parentBPhone = `+2017${String(ts).slice(-8)}`;
+  const parentPassword = "ParentPass1";
+
+  await check<unknown>("7.1 Parent signup with an unknown code -> 400", 400, async () => {
+    const res = await request("POST", "/api/parents/signup", {
+      body: { name: "X", phone: `+2018${String(ts).slice(-8)}`, password: parentPassword, studentCodes: ["STU-NOPE"] },
+    });
+    if (res.status === 400 && !res.body.errors?.some((e) => e.field === "studentCodes")) {
+      throw new Error(`errors[].field is not studentCodes: ${JSON.stringify(res.body)}`);
+    }
+    return res;
+  });
+
+  const parentA = await check<{ token: string; user: { id: string; name: string; phone: string; image: string | null } }>(
+    "7.2 Parent A signup with student 1 + Nour",
+    201,
+    () =>
+      request("POST", "/api/parents/signup", {
+        body: { name: "Parent A", phone: parentAPhone, password: parentPassword, studentCodes: [s1.studentCode, studentN.studentCode] },
+      }),
+    (d) => {
+      if (!d.token || d.user.phone !== parentAPhone || d.user.image !== null) throw new Error(JSON.stringify(d));
+    }
+  );
+  await checkNegative("7.3 Parent signup with a taken phone -> 409", 409, () =>
+    request("POST", "/api/parents/signup", {
+      body: { name: "Dup", phone: parentAPhone, password: parentPassword, studentCodes: [s1.studentCode] },
+    })
+  );
+  const parentB = await check<{ token: string; user: { id: string } }>(
+    "7.4 Parent B signup with student 1 (same student, 2nd parent)",
+    201,
+    () =>
+      request("POST", "/api/parents/signup", {
+        body: { name: "Parent B", phone: parentBPhone, password: parentPassword, studentCodes: [s1.studentCode] },
+      })
+  );
+  const parentALogin = await check<{ token: string; user: { id: string } }>("7.5 Parent A login", 200, () =>
+    request("POST", "/api/parents/login", { body: { phone: parentAPhone, password: parentPassword } })
+  );
+  const pA = parentALogin.token;
+  const pB = parentB.token;
+  if (parentALogin.user.id !== parentA.user.id) throw new Error("Login returned another parent");
+
+  await check<ParentChildRes>("7.6 Parent A GET /children", 200, () => request("GET", "/api/parents/children", { token: pA }), (d) => {
+    if (d.length !== 2) throw new Error(`Expected 2 children, got ${d.length}`);
+    const c1 = d.find((c) => c.id === student1.id);
+    if (!c1 || c1.organizationName !== `Org ${ts}` || c1.grade !== s1.grade) throw new Error(JSON.stringify(d));
+  });
+  await checkNegative("7.7a POST /children with a code already linked -> 409", 409, () =>
+    request("POST", "/api/parents/children", { token: pB, body: { studentCodes: [s1.studentCode] } })
+  );
+  await checkNegative("7.7b POST /children with an unknown code -> 400", 400, () =>
+    request("POST", "/api/parents/children", { token: pB, body: { studentCodes: ["STU-NOPE"] } })
+  );
+  await check<ParentChildRes>("7.7c Parent B links Zed", 200, () =>
+    request("POST", "/api/parents/children", { token: pB, body: { studentCodes: [zed.studentCode] } }),
+    (d) => {
+      if (d.length !== 2) throw new Error(`Expected 2 children, got ${d.length}`);
+    }
+  );
+  await check("7.7d Parent B unlinks Zed", 200, () =>
+    request("DELETE", `/api/parents/children/${zed.id}`, { token: pB })
+  );
+  await checkNegative("7.7e Unlink a child that is not linked -> 404", 404, () =>
+    request("DELETE", `/api/parents/children/${zed.id}`, { token: pB })
+  );
+
+  // Trip 3: 3 stops. Nour -> stop 1, student 2 (no parent) -> stop 2, student 1 -> stop 3
+  const pp3 = await check<{ id: string }>("7.8a Create pickup point 3", 201, () =>
+    request("POST", "/api/organization/pickup-points", {
+      token: orgToken,
+      body: {
+        pickupPointName: "Gate 3",
+        pickupPointNameAr: "البوابة 3",
+        address: "3 Main St",
+        addressAr: "3 الشارع الرئيسي",
+        lat: 30.065,
+        lng: 31.338,
+        zoneId: zone.id,
+      },
+    })
+  );
+  const route3 = await check<{ id: string }>("7.8b Create route with 3 stops", 201, () =>
+    request("POST", "/api/organization/route", {
+      token: orgToken,
+      body: {
+        routeName: `Route3 ${ts}`,
+        pickupPoints: [
+          { pickupPointId: pp1.id, order: 1 },
+          { pickupPointId: pp2.id, order: 2 },
+          { pickupPointId: pp3.id, order: 3 },
+        ],
+      },
+    })
+  );
+  const trip3Name = `Parent Ride ${ts}`;
+  const trip3 = await check<{ id: string }>("7.8c Create trip 3 for today", 201, () =>
+    request("POST", "/api/organization/trips", {
+      token: orgToken,
+      body: {
+        rideName: trip3Name,
+        rideNameAr: `رحلة ${ts}`,
+        rideType: "morning",
+        frequency: "once",
+        startDate: today,
+        startTime: "09:00",
+        driverId: driver1.id,
+        vehicleId: vehicle.id,
+        routeId: route3.id,
+        students: [
+          { studentId: studentN.id, pickupPointId: pp1.id },
+          { studentId: student2.id, pickupPointId: pp2.id },
+          { studentId: student1.id, pickupPointId: pp3.id },
+        ],
+      },
+    })
+  );
+  const drvTrips3 = await check<Array<{ id: string; rideName: string }>>("7.9 Driver GET /trips (trip 3 run id)", 200, () =>
+    request("GET", "/api/drivers/trips", { token: drvToken })
+  );
+  const run3Id = drvTrips3.find((t) => t.rideName === trip3Name)?.id;
+  if (!run3Id) throw new Error("Trip 3 run not found in driver trips");
+
+  type HomeRes = {
+    children: Array<{
+      id: string;
+      trips: Array<{
+        id: string;
+        status: string;
+        studentPickupPointId: string | null;
+        currentPickupPointId: string | null;
+        pickupPoints: Array<{ id: string; order: number; status: string; isStudentStop: boolean }>;
+      } & Record<string, unknown>>;
+    }>;
+  };
+  const homeKeys = [
+    "id", "rideName", "rideNameAr", "rideType", "date", "startTime", "status",
+    "studentPickupPointId", "currentPickupPointId", "pickupPoints",
+  ];
+  await check<HomeRes>("7.10 Parent A GET /home before start: route stops all pending", 200, () =>
+    request("GET", "/api/parents/home", { token: pA }),
+    (d) => {
+      const child = d.children.find((c) => c.id === student1.id);
+      const t = child?.trips.find((x) => x.id === run3Id);
+      if (!t) throw new Error("Trip 3 run missing from home");
+      if (JSON.stringify(Object.keys(t)) !== JSON.stringify(homeKeys)) throw new Error(`Keys: ${Object.keys(t)}`);
+      if (t.status !== "notStarted" || t.currentPickupPointId !== null || t.studentPickupPointId !== pp3.id) {
+        throw new Error(JSON.stringify(t));
+      }
+      if (t.pickupPoints.map((p) => `${p.order}:${p.status}:${p.isStudentStop}`).join(",") !== "1:pending:false,2:pending:false,3:pending:true") {
+        throw new Error(JSON.stringify(t.pickupPoints));
+      }
+    }
+  );
+
+  const drive = (path: string, body: Record<string, string>) => () => request("POST", path, { token: drvToken, body });
+  await check("7.11 Driver starts trip 3", 200, drive("/api/drivers/trip/start", { tripId: run3Id }));
+  await check("7.12 Arrive stop 1", 200, drive("/api/drivers/trip/pickup-point/arrive", { tripId: run3Id, pickupPointId: pp1.id }));
+  await checkNegative("7.13 Retry arrive stop 1 -> 409 (no duplicate notifications)", 409, drive("/api/drivers/trip/pickup-point/arrive", { tripId: run3Id, pickupPointId: pp1.id }));
+  await check("7.14 Complete stop 1", 200, drive("/api/drivers/trip/pickup-point/complete", { tripId: run3Id, pickupPointId: pp1.id }));
+  await check("7.15 Arrive stop 2", 200, drive("/api/drivers/trip/pickup-point/arrive", { tripId: run3Id, pickupPointId: pp2.id }));
+
+  await check<HomeRes>("7.16 Parent A GET /home mid-trip uses the run snapshot", 200, () =>
+    request("GET", "/api/parents/home", { token: pA }),
+    (d) => {
+      const t = d.children.find((c) => c.id === student1.id)?.trips.find((x) => x.id === run3Id);
+      if (!t || t.status !== "inProgress" || t.currentPickupPointId !== pp2.id) throw new Error(JSON.stringify(t));
+      if (t.pickupPoints.map((p) => p.status).join(",") !== "completed,arrived,pending") throw new Error(JSON.stringify(t.pickupPoints));
+    }
+  );
+
+  await check("7.17 Complete stop 2", 200, drive("/api/drivers/trip/pickup-point/complete", { tripId: run3Id, pickupPointId: pp2.id }));
+  await check("7.18 Arrive stop 3", 200, drive("/api/drivers/trip/pickup-point/arrive", { tripId: run3Id, pickupPointId: pp3.id }));
+  await check("7.19 Complete stop 3", 200, drive("/api/drivers/trip/pickup-point/complete", { tripId: run3Id, pickupPointId: pp3.id }));
+  await check("7.20 End trip 3", 200, drive("/api/drivers/trip/end", { tripId: run3Id }));
+
+  const summarize = (page: NotificationPage) =>
+    page.items
+      .filter((n) => n.tripId === run3Id)
+      .map((n) => `${n.studentId === student1.id ? "S1" : n.studentId === studentN.id ? "N" : n.studentId}|${n.alertType}|${n.pickupPointId === pp1.id ? "P1" : n.pickupPointId === pp2.id ? "P2" : "P3"}`)
+      .sort();
+  const expectedA = [
+    // Nour (stop 1): driverComing at start, arrived at stop 1, stopUpdated on every other check
+    "N|driverComing|P1", "N|arrived|P1", "N|stopUpdated|P2", "N|stopUpdated|P2", "N|stopUpdated|P3", "N|stopUpdated|P3",
+    // student 1 (stop 3): stopUpdated at stop 1, driverComing at stop 2 (previous stop), arrived at stop 3
+    "S1|stopUpdated|P1", "S1|stopUpdated|P1", "S1|driverComing|P2", "S1|stopUpdated|P2", "S1|arrived|P3",
+  ].sort();
+  const expectedB = ["S1|stopUpdated|P1", "S1|stopUpdated|P1", "S1|driverComing|P2", "S1|stopUpdated|P2", "S1|arrived|P3"].sort();
+
+  await check<NotificationPage>("7.21 Parent A notifications follow the rules (both children)", 200, () =>
+    request("GET", "/api/parents/notifications?limit=100", { token: pA }),
+    (d) => {
+      const got = summarize(d);
+      if (JSON.stringify(got) !== JSON.stringify(expectedA)) throw new Error(`Got ${JSON.stringify(got)}`);
+      if (d.items.some((n) => n.studentId === student2.id)) throw new Error("Notified for a student not linked to A");
+    }
+  );
+  await check<NotificationPage>("7.22 Parent B gets only student 1's notifications", 200, () =>
+    request("GET", "/api/parents/notifications?limit=100", { token: pB }),
+    (d) => {
+      const got = summarize(d);
+      if (JSON.stringify(got) !== JSON.stringify(expectedB)) throw new Error(`Got ${JSON.stringify(got)}`);
+    }
+  );
+  await check<NotificationPage>("7.23 Pagination and studentId filter", 200, () =>
+    request("GET", `/api/parents/notifications?studentId=${studentN.id}&limit=4&page=1`, { token: pA }),
+    (d) => {
+      if (d.items.length !== 4 || d.pagination.total !== 6 || d.pagination.totalPages !== 2) throw new Error(JSON.stringify(d.pagination));
+      if (d.items.some((n) => n.studentId !== studentN.id)) throw new Error("Filter leaked other children");
+    }
+  );
+  await checkNegative("7.24a Parent B cannot read Nour's notifications (not linked) -> 404", 404, () =>
+    request("GET", `/api/parents/notifications?studentId=${studentN.id}`, { token: pB })
+  );
+  await checkNegative("7.24b studentId of an unlinked student -> 404", 404, () =>
+    request("GET", `/api/parents/notifications?studentId=${student2.id}`, { token: pA })
+  );
+
+  await checkNegative("7.25a Parent token on /api/drivers/profile -> 403", 403, () => request("GET", "/api/drivers/profile", { token: pA }));
+  await checkNegative("7.25b Parent token on /api/organization/students -> 403", 403, () => request("GET", "/api/organization/students", { token: pA }));
+  await checkNegative("7.25c Parent token on /api/superadmin/dashboard -> 403", 403, () => request("GET", "/api/superadmin/dashboard", { token: pA }));
+  await checkNegative("7.25d Org token on /api/parents/home -> 403", 403, () => request("GET", "/api/parents/home", { token: orgToken }));
+  await checkNegative("7.25e Driver token on /api/parents/children -> 403", 403, () => request("GET", "/api/parents/children", { token: drvToken }));
+
+  await checkNegative("7.26a PUT /profile with another parent's phone -> 409", 409, () =>
+    request("PUT", "/api/parents/profile", { token: pA, body: { phone: parentBPhone } })
+  );
+  await check<Record<string, unknown>>("7.26b PUT /profile name + image + password (password never returned)", 200, () =>
+    request("PUT", "/api/parents/profile", {
+      token: pA,
+      body: { name: "Parent A2", password: "NewPass99", image: fileUpload("parent.png") },
+    }),
+    (d) => {
+      if (d.name !== "Parent A2" || typeof d.image !== "string" || "password" in d) throw new Error(JSON.stringify(d));
+    }
+  );
+
+  await check("7.27a Parent B logout", 200, () => request("POST", "/api/parents/logout", { token: pB }));
+  await checkNegative("7.27b Revoked parent token -> 401", 401, () => request("GET", "/api/parents/profile", { token: pB }));
+
+  await check("7.28a Org 1 removes Nour (only finished trips) from the org", 200, () =>
+    request("DELETE", `/api/organization/students/${studentN.id}`, { token: orgToken })
+  );
+  await check<ParentChildRes>("7.28b The person stays: parent still sees Nour with no organization", 200, () =>
+    request("GET", "/api/parents/children", { token: pA }),
+    (d) => {
+      const n = d.find((c) => c.id === studentN.id);
+      if (!n || n.studentCode !== studentN.studentCode || n.organizationName !== null || n.grade !== null || n.pickupPointId !== null) {
+        throw new Error(JSON.stringify(n));
+      }
+    }
+  );
+  await check<HomeRes>("7.28c Home shows no trips for a child in no organization", 200, () =>
+    request("GET", "/api/parents/home", { token: pA }),
+    (d) => {
+      const n = d.children.find((c) => c.id === studentN.id);
+      if (!n || n.trips.length !== 0) throw new Error(JSON.stringify(n));
+    }
+  );
+  void trip3;
+
   console.log(`\nE2E Summary: ${passed} passed, ${failed} failed.`);
   process.exit(failed > 0 ? 1 : 0);
 }

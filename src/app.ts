@@ -9,6 +9,7 @@ import { NotFoundError } from "./core/errors/app-error";
 import superadminRoutes from "./panels/superadmin/superadmin.routes";
 import organizationRoutes from "./panels/organization/organization.routes";
 import driverRoutes from "./panels/driver/driver.routes";
+import parentRoutes from "./panels/parent/parent.routes";
 
 const app = express();
 
@@ -59,6 +60,7 @@ app.get("/health", (_req, res) => {
 app.use("/api/superadmin", superadminRoutes);
 app.use("/api/organization", organizationRoutes);
 app.use("/api/drivers", driverRoutes);
+app.use("/api/parents", parentRoutes);
 
 app.use((_req, _res, next) => {
   next(new NotFoundError("Endpoint not found"));

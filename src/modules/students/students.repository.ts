@@ -108,15 +108,4 @@ export const studentsRepository = {
       include: studentInclude,
     });
   },
-
-  async isInUse(organizationId: string, id: string): Promise<boolean> {
-    const count = await forTenant(organizationId).tripStudent.count({
-      where: { studentId: id, trip: { organizationId } },
-    });
-    return count > 0;
-  },
-
-  delete(organizationId: string, id: string) {
-    return forTenant(organizationId).student.delete({ where: { id } });
-  },
 };

@@ -1,19 +1,25 @@
+/// A student is one person on the whole platform (contract v2 §2.8).
+/// studentCode, name, studentImage and parentNum belong to the person.
+/// organizationId, grade, classroom and zoneId are the placement in the
+/// current organization and are null while the student is in no organization.
 model Student {
-  id             String             @id @default(uuid())
-  organizationId String             @map("organization_id")
-  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  studentCode    String             @unique @map("student_code")
-  name           String
-  grade          String
-  classroom      String
-  zoneId         String             @map("zone_id")
-  zone           Zone               @relation(fields: [zoneId], references: [id], onDelete: Restrict)
-  parentNum      String             @map("parent_num")
-  studentImage   String?            @map("student_image")
-  createdAt      DateTime           @default(now()) @map("created_at")
-  updatedAt      DateTime           @updatedAt @map("updated_at")
-  tripStudents   TripStudent[]
-  alertStudents  TripAlertStudent[]
+  id                  String               @id @default(uuid())
+  organizationId      String?              @map("organization_id")
+  organization        Organization?        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  studentCode         String               @unique @map("student_code")
+  name                String
+  grade               String?
+  classroom           String?
+  zoneId              String?              @map("zone_id")
+  zone                Zone?                @relation(fields: [zoneId], references: [id], onDelete: Restrict)
+  parentNum           String               @map("parent_num")
+  studentImage        String?              @map("student_image")
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
+  tripStudents        TripStudent[]
+  alertStudents       TripAlertStudent[]
+  parentLinks         ParentStudent[]
+  parentNotifications ParentNotification[]
 
   @@index([organizationId])
   @@index([zoneId])
@@ -22,23 +28,24 @@ model Student {
 }
 
 model PickupPoint {
-  id                String               @id @default(uuid())
-  organizationId    String               @map("organization_id")
-  organization      Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  pickupPointName   String               @map("pickup_point_name")
-  pickupPointNameAr String?              @map("pickup_point_name_ar")
-  address           String
-  addressAr         String?              @map("address_ar")
-  lat               Float
-  lng               Float
-  zoneId            String               @map("zone_id")
-  zone              Zone                 @relation(fields: [zoneId], references: [id], onDelete: Restrict)
-  createdAt         DateTime             @default(now()) @map("created_at")
-  updatedAt         DateTime             @updatedAt @map("updated_at")
-  routePickupPoints RoutePickupPoint[]
-  tripStudents      TripStudent[]
-  runPickupPoints   TripRunPickupPoint[]
-  alerts            TripAlert[]
+  id                  String               @id @default(uuid())
+  organizationId      String               @map("organization_id")
+  organization        Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  pickupPointName     String               @map("pickup_point_name")
+  pickupPointNameAr   String?              @map("pickup_point_name_ar")
+  address             String
+  addressAr           String?              @map("address_ar")
+  lat                 Float
+  lng                 Float
+  zoneId              String               @map("zone_id")
+  zone                Zone                 @relation(fields: [zoneId], references: [id], onDelete: Restrict)
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
+  routePickupPoints   RoutePickupPoint[]
+  tripStudents        TripStudent[]
+  runPickupPoints     TripRunPickupPoint[]
+  alerts              TripAlert[]
+  parentNotifications ParentNotification[]
 
   @@index([organizationId])
   @@index([zoneId])
