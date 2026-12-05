@@ -3297,10 +3297,13 @@ const paths: JsonObject = {
   "/api/parents/home": {
     get: {
       tags: ["Parent App / Home"],
-      summary: "Today's trips per child with every pickup point status",
+      summary: "Trips per child with every pickup point status (optionally filtered by date)",
+      parameters: [
+        queryParam("date", { type: "string", format: "date" }, "Optional date filter (YYYY-MM-DD)"),
+      ],
       responses: {
         ...okResponse(envelope(ref("ParentHome"), examples.parentHome)),
-        ...errorResponses([401, 403]),
+        ...errorResponses([400, 401, 403]),
       },
     },
   },

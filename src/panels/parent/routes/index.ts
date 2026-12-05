@@ -15,7 +15,6 @@ router.use("/profile", profileRoutes);
 router.use("/children", childrenRoutes);
 router.use("/home", homeRoutes);
 router.use("/notifications", notificationRoutes);
-// Extension (not in contract v2): FCM device registration / token refresh.
 router.use("/devices", deviceRoutes);
 
 export default router;

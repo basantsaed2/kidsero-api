@@ -76,6 +76,13 @@ export const addChildrenSchema = z.object({
   studentCodes: studentCodesSchema,
 });
 
+const isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
+
+/** GET /api/parents/home — optional date filter (YYYY-MM-DD). */
+export const parentHomeQuerySchema = z.object({
+  date: z.string().regex(isoDateRegex, "date must be YYYY-MM-DD").optional(),
+});
+
 /** GET /api/parents/notifications (contract v2 §4.7). */
 export const parentNotificationsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).optional(),

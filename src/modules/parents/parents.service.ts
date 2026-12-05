@@ -236,20 +236,21 @@ export const parentsService = {
     return {};
   },
 
-  /** GET /home — today's trips per child, from the child's current organization only. */
-  async getHome(parentId: string) {
+  /** GET /home — trips per child from the child's current organization, optionally filtered by `date`. */
+  async getHome(parentId: string, query?: { date?: string | undefined }) {
     const children = await parentsRepository.findChildren(parentId);
-    const today = getTodayDate();
+    const targetDate = query?.date;
+    const ensureDate = targetDate ?? getTodayDate();
 
     const items = await Promise.all(
       children.map(async (c) => {
         let trips: ReturnType<typeof formatHomeTrip>[] = [];
         if (c.organizationId) {
-          await parentsRepository.ensureTodayRuns(c.organizationId, [c.id], today);
+          await parentsRepository.ensureTodayRuns(c.organizationId, [c.id], ensureDate);
           const runs = await parentsRepository.findTodayRunsForStudent(
             c.organizationId,
             c.id,
-            today
+            targetDate
           );
           trips = runs.map(formatHomeTrip);
         }

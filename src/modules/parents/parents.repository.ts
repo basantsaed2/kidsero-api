@@ -147,19 +147,19 @@ export const parentsRepository = {
   },
 
   /**
-   * Today's (non-canceled) runs of the child's CURRENT organization that carry
-   * the child, ordered by start time. Includes the run snapshot and the route
-   * stops (used before the run starts).
+   * Non-canceled runs of the child's CURRENT organization that carry the child.
+   * When `date` is provided, filters to that date (YYYY-MM-DD); otherwise returns all runs.
+   * Includes the run snapshot and the route stops (used before the run starts).
    */
-  findTodayRunsForStudent(organizationId: string, studentId: string, today: string) {
+  findTodayRunsForStudent(organizationId: string, studentId: string, date?: string) {
     return prisma.tripRun.findMany({
       where: {
         organizationId,
-        date: today,
+        ...(date ? { date } : {}),
         status: { not: "canceled" },
         trip: { organizationId, isCanceled: false, students: { some: { studentId } } },
       },
-      orderBy: [{ trip: { startTime: "asc" } }, { id: "asc" }],
+      orderBy: [{ date: "desc" }, { trip: { startTime: "asc" } }, { id: "asc" }],
       select: {
         id: true,
         date: true,

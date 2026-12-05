@@ -6,7 +6,8 @@ import { getParentId } from "./context";
 export const parentHomeController = {
   async get(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      sendSuccess(res, await parentsService.getHome(getParentId(req)));
+      const q = (req.validatedQuery ?? req.query) as { date?: string };
+      sendSuccess(res, await parentsService.getHome(getParentId(req), q));
     } catch (err) {
       next(err);
     }
