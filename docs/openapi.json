@@ -16468,7 +16468,19 @@
         "tags": [
           "Parent App / Home"
         ],
-        "summary": "Today's trips per child with every pickup point status",
+        "summary": "Trips per child with every pickup point status (optionally filtered by date)",
+        "parameters": [
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "description": "Optional date filter (YYYY-MM-DD)",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -16547,6 +16559,16 @@
                       ]
                     }
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
