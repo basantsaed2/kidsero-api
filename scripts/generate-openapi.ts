@@ -2954,7 +2954,7 @@ const paths: JsonObject = {
   "/api/drivers/trips": {
     get: {
       tags: ["Driver App / Trips"],
-      summary: "List assigned active/upcoming trip runs",
+      summary: "List all assigned trip runs",
       
       parameters: [
         queryParam("startDate", { type: "string", format: "date" }, "Start date (YYYY-MM-DD)"),

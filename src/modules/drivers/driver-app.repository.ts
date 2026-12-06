@@ -162,7 +162,7 @@ export const driverAppRepository = {
     opts: { startDate?: string | undefined; endDate?: string | undefined }
   ) {
     const where: Record<string, unknown> = {
-      status: { in: ["notStarted", "inProgress"] },
+      //status: { in: ["notStarted", "inProgress"] },
       OR: [{ driverId: userId }, { coordinatorId: userId }],
     };
     if (opts.startDate || opts.endDate) {

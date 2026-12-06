@@ -14390,7 +14390,7 @@
         "tags": [
           "Driver App / Trips"
         ],
-        "summary": "List assigned active/upcoming trip runs",
+        "summary": "List all assigned trip runs",
         "parameters": [
           {
             "name": "startDate",
