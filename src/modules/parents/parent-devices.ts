@@ -6,7 +6,7 @@
  * this parent (two parents on one phone, or a re-login).
  */
 import { DeviceLanguage, DevicePlatform, Prisma } from "@prisma/client";
-import { maskToken } from "./fcm-client";
+import { maskToken } from "../../services/notifications/fcm-client";
 
 export interface DeviceInput {
   token: string;

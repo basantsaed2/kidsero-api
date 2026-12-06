@@ -7,7 +7,7 @@ import {
   cleanupOldPushDeliveries,
   initPushDispatcher,
   PushDispatcher,
-} from "./modules/parents/push-dispatcher";
+} from "./services/notifications/push-dispatcher";
 
 const CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
 

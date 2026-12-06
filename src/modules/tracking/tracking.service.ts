@@ -18,8 +18,8 @@ import { ConflictError, ForbiddenError, NotFoundError } from "../../core/errors/
 import { getTodayDate } from "../trips/trip-dates";
 import { trackingRepository } from "./tracking.repository";
 import { prisma } from "../../prisma/client";
-import { createParentNotifications } from "../parents/parent-notifications";
-import { kickPushDispatch } from "../parents/push-dispatcher";
+import { createParentNotifications } from "../../services/notifications/parent-notifications";
+import { kickPushDispatch } from "../../services/notifications/push-dispatcher";
 
 export const trackingService = {
   /**

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { ConflictError } from "../../core/errors/app-error";
 import { prisma, forTenant } from "../../prisma/client";
-import { createParentNotifications } from "../parents/parent-notifications";
+import { createParentNotifications } from "../../services/notifications/parent-notifications";
 
 const runListInclude = {
   trip: {

@@ -16,9 +16,9 @@ import { authRepository } from "../../../src/modules/auth/auth.repository";
 import { authService } from "../../../src/modules/auth/auth.service";
 import { driverAppRepository } from "../../../src/modules/drivers/driver-app.repository";
 import { driverAppService } from "../../../src/modules/drivers/driver-app.service";
-import { PushMessagingClient, PushSendResult } from "../../../src/modules/parents/fcm-client";
+import { PushMessagingClient, PushSendResult } from "../../../src/services/notifications/fcm-client";
 import { registerParentDevice } from "../../../src/modules/parents/parent-devices";
-import { createParentNotifications } from "../../../src/modules/parents/parent-notifications";
+import { createParentNotifications } from "../../../src/services/notifications/parent-notifications";
 import { parentsRepository } from "../../../src/modules/parents/parents.repository";
 import {
   parentLoginSchema,
@@ -34,8 +34,8 @@ import {
   backoffDelayMs,
   cleanupOldPushDeliveries,
   setActivePushDispatcher,
-} from "../../../src/modules/parents/push-dispatcher";
-import { buildPushMessage } from "../../../src/modules/parents/push-payload";
+} from "../../../src/services/notifications/push-dispatcher";
+import { buildPushMessage } from "../../../src/services/notifications/push-payload";
 import { trackingRepository } from "../../../src/modules/tracking/tracking.repository";
 import { trackingService } from "../../../src/modules/tracking/tracking.service";
 import { parentAuthController } from "../../../src/panels/parent/controllers/auth.controller";

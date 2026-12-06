@@ -1,8 +1,8 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { parentHomeQuerySchema } from "./parents.schema";
-import { parentsRepository } from "./parents.repository";
-import { parentsService } from "./parents.service";
+import { parentHomeQuerySchema } from "../../../src/modules/parents/parents.schema";
+import { parentsRepository } from "../../../src/modules/parents/parents.repository";
+import { parentsService } from "../../../src/modules/parents/parents.service";
 
 describe("Parent Home (getHome + date query)", () => {
   const origFindChildren = parentsRepository.findChildren;

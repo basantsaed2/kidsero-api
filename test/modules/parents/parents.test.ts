@@ -20,7 +20,7 @@ import {
   createParentNotifications,
   planParentNotifications,
   StudentStop,
-} from "../../../src/modules/parents/parent-notifications";
+} from "../../../src/services/notifications/parent-notifications";
 import { ParentTodayRun, parentsRepository } from "../../../src/modules/parents/parents.repository";
 import { formatHomeTrip, parentsService } from "../../../src/modules/parents/parents.service";
 

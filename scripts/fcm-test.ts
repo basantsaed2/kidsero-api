@@ -12,7 +12,7 @@ import {
   createFirebaseMessagingClient,
   loadFirebaseCredentials,
   maskToken,
-} from "../src/modules/parents/fcm-client";
+} from "../src/services/notifications/fcm-client";
 
 async function main() {
   const token = process.argv[2]?.trim();

@@ -4,7 +4,7 @@ import { fileStorage, replaceFileOnUpdate } from "../../core/utils/file-storage"
 import { buildPaginatedResult, parsePagination } from "../../core/utils/pagination";
 import { enumerateDateRange, getTodayDate } from "../trips/trip-dates";
 import { driverAppRepository } from "./driver-app.repository";
-import { kickPushDispatch } from "../parents/push-dispatcher";
+import { kickPushDispatch } from "../../services/notifications/push-dispatcher";
 import { UpdateDriverProfileInput } from "./driver-app.schema";
 
 function formatProfile(driver: {
