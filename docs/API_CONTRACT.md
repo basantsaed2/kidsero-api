@@ -1,3 +1,5 @@
+*Version 1.3 is added at the end of this document. Three rules in the earlier pages are replaced: a student who already belongs to a school moves only after the parent accepts, a morning stop cannot be left before the boarding list is sent, and an afternoon trip starts with the list of students the driver is taking home.*
+
 This contract is final. All decisions taken in the meeting are listed at the end.
 
 ## 0. Global Conventions
@@ -1468,3 +1470,957 @@ A parent with several children gets a separate notification per child, because e
 ## Pending
 
 None. All items are decided.
+
+# KIDSERO API CONTRACT (v1.3)
+
+Version 1.3 adds financial departments, student wallets, parent plans, live tracking, trip attendance, and parent approval for a school transfer. Everything in v1.2 still applies, except the three replacements below.
+
+## Replacements of v1.2
+
+22. **Transfer.** POST /students/add-existing no longer moves a student who already belongs to another organization. It creates a transfer request. The student moves only after a linked parent accepts it.
+
+23. **Morning trips.** The driver cannot leave a pickup point until the list of students who got on the bus at that stop is sent. Students on that stop who are not in the list are absent, and the parent sees the absence.
+
+24. **Afternoon trips.** Starting the trip requires the list of students the driver is taking home from the school. A separate call marks each of those students as arrived home.
+
+## 0.10 Added conventions
+
+### Base URL
+
+| **App**                         | **Base path**  |
+|---------------------------------|----------------|
+| Financial department mobile app | /api/financial |
+
+### New enums
+
+| **Enum**                  | **Values**                                           |
+|---------------------------|------------------------------------------------------|
+| payoutStatus              | pending, approved, rejected                          |
+| transferStatus            | pending, accepted, rejected, canceled                |
+| attendanceStatus          | boarded, absent, toBeDropped, arrivedHome, notRiding |
+| walletTransactionType     | charge, purchase                                     |
+| departmentTransactionType | sale, payoutHold, payoutRejected                     |
+| parentAlertType (added)   | absent, arrivedHome, transferRequest                 |
+
+### Money
+
+Every amount is a number with up to 2 decimal places, greater than or equal to 0. A charge, a price, and a payout amount must be greater than 0.
+
+### Pro plan gate
+
+A parent plan has includesFinancial and includesTracking.
+
+The calling parent needs an **active** subscription with includesFinancial for: charging a wallet, listing departments and products, blocking a category or product, and reading purchase history. Otherwise the response is **403** with message Pro plan required.
+
+Bracelet payment is called by the financial department, not by the parent. It is allowed only when **at least one parent linked to that student** has an active subscription with includesFinancial. Otherwise **403** Pro plan required.
+
+Live location and live trip-status socket events are sent to a parent only when that parent has an active subscription with includesTracking. The organization dashboard receives those events without a parent subscription.
+
+Absence, arrived-home, and transfer requests are not part of the pro plan. They are always available to a linked parent.
+
+### Socket.IO
+
+Socket.IO runs on the same host as the API, path /socket.io.
+
+The client connects with the same access token:
+
+> { "auth": { "token": "\<bearer token\>" } }
+
+The server joins the socket to one room from the token:
+
+| **Token**             | **Room**                                              |
+|-----------------------|-------------------------------------------------------|
+| Organization user     | organization:{organizationId}                         |
+| Parent                | parent:{parentId}                                     |
+| Driver or coordinator | no room until a location event is accepted for a trip |
+
+**Driver sends** location:update while the trip is inProgress:
+
+> { "tripId": "t1", "lat": 30.0561, "lng": 31.3301 }
+
+The server checks that this driver or coordinator is assigned to that trip. The acknowledgement is { "ok": true } or { "ok": false, "message": "..." }. The driver app sends this whenever the device location changes during the trip.
+
+**Server sends** trip:location to the organization room, and to each parent of a student on that trip who has tracking:
+
+> { "tripId": "t1", "lat": 30.0561, "lng": 31.3301, "recordedAt": "2026-12-07T05:21:00Z" }
+
+**Server sends** trip:status after a successful trip start, trip end, pickup arrive, pickup complete, morning boarding save, or arrived-home save:
+
+> {  
+> "tripId": "t1",  
+> "tripStatus": "inProgress",  
+> "currentPickupPointId": "p2",  
+> "pickupPointId": "p2",  
+> "pickupPointStatus": "arrived"  
+> }
+
+pickupPointId and pickupPointStatus are null when the event is not about one stop (trip start of an afternoon trip, or trip end).
+
+The organization tracking screen uses trip:location to move the bus and trip:status to refresh the stop list. It does not need to poll for those two changes.
+
+**Server sends** these to the parent room even without a pro plan:
+
+| **Event**          | **Payload**                                                 | **When**                                                                               |
+|--------------------|-------------------------------------------------------------|----------------------------------------------------------------------------------------|
+| student:attendance | { "studentId", "tripId", "rideType", "status", "markedAt" } | A boarding list, an afternoon start list, or an arrived-home call changes that student |
+| transfer:request   | the transfer request object from 2.16                       | A school asks to take this parent's child                                              |
+
+# PART 5: SUPER ADMIN ADDITIONS (\`/api/superadmin\`)
+
+## 5.1 Dashboard count
+
+GET /dashboard summary gains one key:
+
+> "parentsNum": 40
+
+The other summary keys are unchanged.
+
+## 5.2 Parents
+
+### GET \`/parents\`
+
+Query: page, limit, search (name or phone), hasActivePlan (true or false).
+
+> {  
+> "message": "success",  
+> "data": {  
+> "items": \[  
+> {  
+> "id": "pr1",  
+> "name": "Hassan",  
+> "phone": "+201222222222",  
+> "image": null,  
+> "children": \[  
+> {  
+> "id": "s1",  
+> "name": "Ahmed",  
+> "studentCode": "STU-0001",  
+> "organizationName": "Future School",  
+> "organizationNameAr": "مدرسة المستقبل"  
+> }  
+> \],  
+> "subscription": {  
+> "parentPlanId": "pp1",  
+> "planName": "Pro",  
+> "planNameAr": "برو",  
+> "status": "active",  
+> "startDate": "2026-12-01",  
+> "endDate": "2026-12-31",  
+> "includesFinancial": true,  
+> "includesTracking": true  
+> }  
+> }  
+> \],  
+> "pagination": { "page": 1, "limit": 20, "total": 40, "totalPages": 2 }  
+> }  
+> }
+
+subscription is null when the parent has no active plan. This list is read-only. The super admin does not create parent accounts.
+
+## 5.3 Parent plans
+
+### Resource \`/parent-plans\`
+
+Request:
+
+> {  
+> "name": "Pro",  
+> "nameAr": "برو",  
+> "description": "Wallet, purchase control, and live bus tracking",  
+> "descriptionAr": "المحفظة والتحكم في المشتريات وتتبع الحافلة",  
+> "price": 100,  
+> "durationDays": 30,  
+> "includesFinancial": true,  
+> "includesTracking": true,  
+> "status": "active"  
+> }
+
+Response: the same keys plus id.
+
+| **Key**                    | **Type**           | **Required** | **Notes**                                                |
+|----------------------------|--------------------|--------------|----------------------------------------------------------|
+| name, nameAr               | string             | yes          |                                                          |
+| description, descriptionAr | string             | yes          |                                                          |
+| price                      | number             | yes          | Greater than 0                                           |
+| durationDays               | integer            | yes          | Greater than 0                                           |
+| includesFinancial          | boolean            | yes          | Wallet, products, blocks, purchase history, bracelet pay |
+| includesTracking           | boolean            | yes          | Live location and live trip status for the parent        |
+| status                     | active or inActive | yes          | Parents only see active plans                            |
+
+Methods: GET, GET /{id}, POST, PUT /{id}, DELETE /{id}.
+
+DELETE returns **409** if any parent has an active subscription on this plan.
+
+## 5.4 Payout requests
+
+### GET \`/payouts\`
+
+Query: page, limit, status (pending, approved, rejected), organizationId.
+
+> {  
+> "id": "py1",  
+> "amount": 500,  
+> "status": "pending",  
+> "requestedBy": "organization",  
+> "note": "Week 1",  
+> "financialDepartment": {  
+> "id": "fd1",  
+> "name": "School Supermarket",  
+> "nameAr": "سوبر ماركت المدرسة",  
+> "isOutsource": false  
+> },  
+> "organization": {  
+> "id": "o1",  
+> "name": "Future School",  
+> "nameAr": "مدرسة المستقبل"  
+> },  
+> "createdAt": "2026-12-07T10:00:00Z",  
+> "decidedAt": null,  
+> "rejectReason": null  
+> }
+
+requestedBy is department when the department is outsource, and organization when it is not.
+
+### POST \`/payouts/{id}/approve\`
+
+No body. Status becomes approved. The amount stays out of the department available balance. **409** if the status is not pending.
+
+### POST \`/payouts/{id}/reject\`
+
+> { "reason": "Amount does not match the sales report" }
+
+reason is required. Status becomes rejected. The amount returns to the department available balance. **409** if the status is not pending.
+
+# PART 6: ORGANIZATION ADDITIONS (\`/api/organization\`)
+
+## 6.1 Financial departments
+
+The organization creates the department account. The department user then works in the financial mobile app. Categories, products, and sales are not managed from this panel.
+
+### Resource \`/financial-departments\`
+
+Request (JSON, logo per 0.6):
+
+| **Key**     | **Type (request)** | **Type (response)** | **Required**                      |
+|-------------|--------------------|---------------------|-----------------------------------|
+| name        | string             | string              | yes                               |
+| nameAr      | string             | string              | yes                               |
+| phone       | string             | string              | yes, unique, used to sign in      |
+| password    | string             | never returned      | yes on create, optional on update |
+| isOutsource | boolean            | boolean             | yes                               |
+| logo        | FileUpload         | URL or null         | no                                |
+
+Response also includes id and:
+
+> "wallet": { "availableBalance": 0, "pendingPayout": 0 }
+
+isOutsource true: this department sends payout requests itself to the super admin.
+
+isOutsource false: only the organization can send a payout request for this department. The department app cannot.
+
+PUT may change isOutsource only when this department has no pending payout. Otherwise **409**.
+
+Methods: GET, GET /{id}, POST, PUT /{id}, DELETE /{id}.
+
+DELETE returns **409** if the department has products, a balance above 0, or a pending payout.
+
+### POST \`/financial-departments/{id}/payouts\`
+
+Used only when isOutsource is **false**.
+
+> { "amount": 500, "note": "Week 1" }
+
+| **Key** | **Type** | **Required**                                                   |
+|---------|----------|----------------------------------------------------------------|
+| amount  | number   | yes, greater than 0 and less than or equal to availableBalance |
+| note    | string   | no                                                             |
+
+The amount moves from availableBalance to pendingPayout, and a pending payout is created with requestedBy = organization. **403** if the department is outsource. **400** if the amount is above the available balance.
+
+### GET \`/financial-departments/{id}/payouts\`
+
+Query: page, limit, status. Same payout object as 5.4, limited to this department.
+
+## 6.2 Student bracelet and wallet
+
+Student create and update gain one field:
+
+| **Key**       | **Type (request)** | **Type (response)** | **Required** |
+|---------------|--------------------|---------------------|--------------|
+| braceletNfcId | string             | string or null      | no           |
+
+This is the NFC id programmed on the student's bracelet. It is unique across the platform. The organization sets it. The parent cannot change it.
+
+Every student response also includes walletBalance (number). It starts at 0. Only a parent charge and a department sale change it. The organization cannot edit it.
+
+## 6.3 Add existing student, with parent approval
+
+GET /students/existing is unchanged.
+
+POST /students/add-existing request is unchanged:
+
+> {  
+> "studentId": "s1",  
+> "grade": "5",  
+> "classroom": "A",  
+> "zoneId": "z9"  
+> }
+
+**If the student is not in any organization,** the student is added immediately, as in v1.2. Response data is the student. HTTP 201.
+
+**If the student is already in another organization,** the student does not move. The server creates a transfer request and sends transfer:request to every parent linked to that student.
+
+> {  
+> "message": "Transfer request sent to the parent",  
+> "data": {  
+> "id": "tr1",  
+> "status": "pending",  
+> "student": { "id": "s1", "name": "Ahmed", "studentCode": "STU-0001" },  
+> "fromOrganization": { "id": "o1", "name": "Future School", "nameAr": "مدرسة المستقبل" },  
+> "toOrganization": { "id": "o2", "name": "Nile School", "nameAr": "مدرسة النيل" },  
+> "grade": "5",  
+> "classroom": "A",  
+> "zoneId": "z9",  
+> "createdAt": "2026-12-07T12:00:00Z",  
+> "decidedAt": null  
+> }  
+> }
+
+| **Case**                                                    | **Result**                                                                                                                                                                                       |
+|-------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Student already in this organization                        | 409                                                                                                                                                                                              |
+| Student is in another organization and has no linked parent | 409 No parent is linked to this student                                                                                                                                                          |
+| A pending request already exists for this student           | 409                                                                                                                                                                                              |
+| Parent accepts                                              | Student moves. Grade, classroom, and zone become the values in the request. The code, name, photo, parent phone, bracelet, and wallet balance stay. The previous organization loses the student. |
+| Parent rejects                                              | Student stays in the previous organization.                                                                                                                                                      |
+| Organization cancels                                        | Status becomes canceled. Student stays.                                                                                                                                                          |
+
+### GET \`/student-transfers\`
+
+Query: page, limit, status. Returns the transfer requests **to this organization**.
+
+### DELETE \`/student-transfers/{id}\`
+
+Cancels a pending request created by this organization. **409** if it is no longer pending.
+
+# PART 7: DRIVER ATTENDANCE (\`/api/drivers\`)
+
+Pickup arrive, pickup complete, and the stop order rules in 3.5 stay as they are. This part adds who got on the bus and who arrived home.
+
+## 7.1 Morning trip
+
+A morning trip still starts with POST /trip/start and body { "tripId": "t1" } only. Do not send studentIds.
+
+### POST \`/trip/pickup-point/boarding\`
+
+Called after arrive, before complete, for the current stop. Morning trips only.
+
+> {  
+> "tripId": "t1",  
+> "pickupPointId": "p1",  
+> "studentIds": \["s1"\]  
+> }
+
+studentIds is the students from **this stop** who got on the bus. It may be empty when nobody from this stop got on. Every id must be a student assigned to this pickup point on this trip. Anyone assigned to this stop and missing from the list is absent.
+
+> {  
+> "message": "success",  
+> "data": {  
+> "tripId": "t1",  
+> "pickupPointId": "p1",  
+> "boarded": \[{ "id": "s1", "name": "Ahmed" }\],  
+> "absent": \[{ "id": "s2", "name": "Mona" }\]  
+> }  
+> }
+
+Each absent student produces a parent notification absent and a student:attendance socket event. Each boarded student produces student:attendance with status boarded.
+
+POST /trip/pickup-point/complete on a **morning** trip returns **409** Boarding list is required until this call has succeeded for that stop. **409** if the trip is afternoon, if the stop is not the current arrived stop, or if the trip is not inProgress.
+
+Sending the list again before complete replaces the previous list for that stop.
+
+## 7.2 Afternoon trip
+
+### POST \`/trip/start\`
+
+> {  
+> "tripId": "t1",  
+> "studentIds": \["s1", "s3"\]  
+> }
+
+studentIds is required on an afternoon trip. It is the list of students the driver is taking home from the school, and it must be a subset of the students on the trip.
+
+| **Student**                     | **Status**  |
+|---------------------------------|-------------|
+| In studentIds                   | toBeDropped |
+| On the trip but not in the list | notRiding   |
+
+Parents of both groups receive student:attendance. Parents of notRiding students also receive a notification with alertType absent.
+
+The rest of start is unchanged: the trip becomes inProgress, and the first stop becomes approaching.
+
+**400** if studentIds is missing on an afternoon trip. **400** if studentIds is sent on a morning trip.
+
+### POST \`/trip/students/arrived-home\`
+
+Afternoon only. Called when one or more of the students on the bus have arrived home. It can be called more than once.
+
+> {  
+> "tripId": "t1",  
+> "studentIds": \["s1"\]  
+> }
+
+Every id must currently be toBeDropped. Those students become arrivedHome. Each one notifies the parent with alertType arrivedHome and a student:attendance event.
+
+> {  
+> "message": "success",  
+> "data": {  
+> "tripId": "t1",  
+> "arrivedHome": \[{ "id": "s1", "name": "Ahmed", "markedAt": "2026-12-07T14:10:00Z" }\]  
+> }  
+> }
+
+**409** on a morning trip, if a student is not toBeDropped, or if the trip is not inProgress.
+
+Ending the trip does **not** require every student to be arrivedHome. Students still toBeDropped stay in that status.
+
+# PART 8: FINANCIAL DEPARTMENT APP (\`/api/financial\`)
+
+The person created in 6.1 signs in here. All data is limited to that one department.
+
+## 8.1 Login and profile
+
+### POST \`/login\`
+
+> { "phone": "+201000000001", "password": "123456" }
+>
+> {  
+> "message": "success",  
+> "data": {  
+> "user": {  
+> "id": "fd1",  
+> "name": "School Supermarket",  
+> "nameAr": "سوبر ماركت المدرسة",  
+> "phone": "+201000000001",  
+> "logo": null,  
+> "isOutsource": false,  
+> "organization": { "id": "o1", "name": "Future School", "nameAr": "مدرسة المستقبل" }  
+> },  
+> "token": "eyJhbGciOi..."  
+> }  
+> }
+
+### POST \`/logout\`
+
+No body. Invalidates the token.
+
+### GET \`/profile\`
+
+The same user object as login.
+
+### PUT \`/profile\`
+
+Editable: name, nameAr, phone, password (optional), logo (optional FileUpload). isOutsource is not editable here. The organization owns that flag.
+
+## 8.2 Dashboard
+
+### GET \`/dashboard\`
+
+Query: startDate, endDate. Both required.
+
+> {  
+> "message": "success",  
+> "data": {  
+> "salesTotal": 1500,  
+> "ordersCount": 40,  
+> "availableBalance": 800,  
+> "pendingPayout": 200,  
+> "productsCount": 25,  
+> "categoriesCount": 4  
+> }  
+> }
+
+salesTotal and ordersCount are for the date range. The wallet numbers are the current balances, not limited to the range.
+
+## 8.3 Categories
+
+### Resource \`/categories\`
+
+Request: { "name": "Drinks", "nameAr": "مشروبات" }
+
+Response: the same keys plus id.
+
+Methods: GET, GET /{id}, POST, PUT /{id}, DELETE /{id}.
+
+DELETE returns **409** if any product still uses the category.
+
+## 8.4 Products and variations
+
+### Resource \`/products\`
+
+Request (JSON, image per 0.6):
+
+> {  
+> "name": "Juice",  
+> "nameAr": "عصير",  
+> "categoryId": "cat1",  
+> "isActive": true,  
+> "image": null,  
+> "variations": \[  
+> { "id": "var1", "name": "Small", "nameAr": "صغير", "price": 10, "isActive": true },  
+> { "name": "Large", "nameAr": "كبير", "price": 15, "isActive": true }  
+> \]  
+> }
+
+| **Key**                     | **Type**                                 | **Required** |
+|-----------------------------|------------------------------------------|--------------|
+| name, nameAr                | string                                   | yes          |
+| categoryId                  | string                                   | yes          |
+| isActive                    | boolean                                  | yes          |
+| image                       | FileUpload on write, URL or null on read | no           |
+| variations                  | array, at least one                      | yes          |
+| variations\[\].name, nameAr | string                                   | yes          |
+| variations\[\].price        | number greater than 0                    | yes          |
+| variations\[\].isActive     | boolean                                  | yes          |
+
+The price is on the variation, not on the product. There is no product without a variation.
+
+On PUT, a variation that includes id is updated. A variation without id is created. A variation that is omitted is deleted. DELETE of a variation that was already sold returns **409**; set isActive to false instead.
+
+Response adds id on the product and on each variation, plus categoryName and categoryNameAr. image is a URL or null.
+
+Methods: GET (filters categoryId, isActive), GET /{id}, POST, PUT /{id}, DELETE /{id}.
+
+DELETE of a product that was already sold returns **409**. Set isActive to false instead.
+
+## 8.5 Pay with the bracelet
+
+### POST \`/pay\`
+
+> {  
+> "braceletNfcId": "NFC-00128",  
+> "items": \[  
+> { "productId": "prod1", "variationId": "var1", "quantity": 2 }  
+> \]  
+> }
+
+| **Rule**                                                                | **Result**               |
+|-------------------------------------------------------------------------|--------------------------|
+| Bracelet not found, or the student is not in this organization          | 404                      |
+| No linked parent has an active financial plan                           | 403 Pro plan required    |
+| The product, its variation, or its category is blocked for this student | 403 Purchase blocked     |
+| The variation is inactive or not part of the product                    | 400                      |
+| Total is greater than walletBalance                                     | 400 Insufficient balance |
+| quantity is less than 1, or items is empty                              | 400                      |
+
+Total is the sum of variation.price times quantity. The student wallet decreases by the total. The department availableBalance increases by the total.
+
+> {  
+> "message": "success",  
+> "data": {  
+> "id": "pu1",  
+> "student": { "id": "s1", "name": "Ahmed", "studentCode": "STU-0001" },  
+> "items": \[  
+> {  
+> "productId": "prod1",  
+> "productName": "Juice",  
+> "productNameAr": "عصير",  
+> "variationId": "var1",  
+> "variationName": "Small",  
+> "variationNameAr": "صغير",  
+> "quantity": 2,  
+> "unitPrice": 10,  
+> "lineTotal": 20  
+> }  
+> \],  
+> "total": 20,  
+> "studentWalletBalance": 30,  
+> "createdAt": "2026-12-07T11:05:00Z"  
+> }  
+> }
+
+## 8.6 Wallet and payout
+
+### GET \`/wallet\`
+
+> {  
+> "message": "success",  
+> "data": { "availableBalance": 800, "pendingPayout": 200 }  
+> }
+
+### GET \`/wallet/transactions\`
+
+Query: page, limit, startDate, endDate.
+
+> {  
+> "id": "dt1",  
+> "type": "sale",  
+> "amount": 20,  
+> "referenceId": "pu1",  
+> "createdAt": "2026-12-07T11:05:00Z"  
+> }
+
+type is sale, payoutHold, or payoutRejected. payoutHold is a negative movement into a pending payout. payoutRejected is the amount coming back.
+
+### POST \`/payouts\`
+
+Same body as 6.1: { "amount": 500, "note": "Week 1" }.
+
+Allowed only when isOutsource is **true**. The request goes directly to the super admin. **403** when isOutsource is false, with message The organization requests payouts for this department.
+
+The amount moves from availableBalance to pendingPayout.
+
+### GET \`/payouts\`
+
+Query: page, limit, status. This department's payouts only. Same object as 5.4.
+
+## 8.7 Reports
+
+### GET \`/reports\`
+
+Query: startDate, endDate. Both required.
+
+> {  
+> "message": "success",  
+> "data": {  
+> "totalSales": 1500,  
+> "ordersCount": 40,  
+> "byCategory": \[  
+> { "categoryId": "cat1", "name": "Drinks", "nameAr": "مشروبات", "quantity": 30, "total": 400 }  
+> \],  
+> "byProduct": \[  
+> {  
+> "productId": "prod1",  
+> "name": "Juice",  
+> "nameAr": "عصير",  
+> "variationId": "var1",  
+> "variationName": "Small",  
+> "variationNameAr": "صغير",  
+> "quantity": 20,  
+> "total": 200  
+> }  
+> \]  
+> }  
+> }
+
+# PART 9: PARENT ADDITIONS (\`/api/parents\`)
+
+## 9.1 Plans and subscription
+
+### GET \`/parent-plans\`
+
+No pro check. Returns active plans only.
+
+> {  
+> "message": "success",  
+> "data": \[  
+> {  
+> "id": "pp1",  
+> "name": "Pro",  
+> "nameAr": "برو",  
+> "description": "Wallet, purchase control, and live bus tracking",  
+> "descriptionAr": "المحفظة والتحكم في المشتريات وتتبع الحافلة",  
+> "price": 100,  
+> "durationDays": 30,  
+> "includesFinancial": true,  
+> "includesTracking": true  
+> }  
+> \]  
+> }
+
+### POST \`/subscribe\`
+
+The parent app completes payment first, then calls this with the receipt id.
+
+> { "parentPlanId": "pp1", "paymentReference": "receipt-88421" }
+
+| **Key**          | **Type** | **Required**                         |
+|------------------|----------|--------------------------------------|
+| parentPlanId     | string   | yes, an active plan                  |
+| paymentReference | string   | yes, the receipt id from the payment |
+
+> {  
+> "message": "success",  
+> "data": {  
+> "id": "sub1",  
+> "parentPlanId": "pp1",  
+> "planName": "Pro",  
+> "planNameAr": "برو",  
+> "price": 100,  
+> "paymentReference": "receipt-88421",  
+> "status": "active",  
+> "includesFinancial": true,  
+> "includesTracking": true,  
+> "startDate": "2026-12-07",  
+> "endDate": "2027-01-06"  
+> }  
+> }
+
+endDate is startDate plus durationDays. **409** if this parent already has an active subscription. **404** if the plan is missing or inactive. The same paymentReference cannot be used twice (**409**).
+
+### GET \`/subscription\`
+
+Returns the object above, or data: null when there is no active subscription. An ended subscription is not returned here. The parent subscribes again after endDate.
+
+## 9.2 Wallet charge
+
+### GET \`/wallet\`
+
+Query: studentId, required, and the student must be linked to this parent. Requires financial access.
+
+> {  
+> "message": "success",  
+> "data": {  
+> "studentId": "s1",  
+> "studentName": "Ahmed",  
+> "walletBalance": 50  
+> }  
+> }
+
+### POST \`/wallet/charge\`
+
+Requires financial access.
+
+> {  
+> "studentId": "s1",  
+> "amount": 100,  
+> "paymentReference": "receipt-99001"  
+> }
+
+The student must be linked to this parent. amount is greater than 0. paymentReference cannot be reused.
+
+> {  
+> "message": "success",  
+> "data": {  
+> "transactionId": "wt1",  
+> "studentId": "s1",  
+> "amount": 100,  
+> "walletBalance": 150,  
+> "createdAt": "2026-12-07T09:00:00Z"  
+> }  
+> }
+
+### GET \`/wallet/transactions\`
+
+Query: studentId (required), page, limit, startDate, endDate. Requires financial access.
+
+> {  
+> "id": "wt1",  
+> "type": "charge",  
+> "amount": 100,  
+> "createdAt": "2026-12-07T09:00:00Z"  
+> }
+
+type is charge or purchase. A purchase amount is what left the wallet.
+
+## 9.3 Department products
+
+Requires financial access. The parent sees departments that belong to the current organization of a linked child.
+
+### GET \`/departments\`
+
+> {  
+> "message": "success",  
+> "data": \[  
+> {  
+> "id": "fd1",  
+> "name": "School Supermarket",  
+> "nameAr": "سوبر ماركت المدرسة",  
+> "logo": "https://cdn.kidsero.com/storage/fd1.png",  
+> "organizationId": "o1",  
+> "organizationName": "Future School",  
+> "organizationNameAr": "مدرسة المستقبل"  
+> }  
+> \]  
+> }
+
+### GET \`/departments/{id}/products\`
+
+Query: studentId (required), categoryId (optional).
+
+The parent must have that student linked, and the department must belong to that student's current organization. Otherwise **404**.
+
+> {  
+> "message": "success",  
+> "data": \[  
+> {  
+> "id": "prod1",  
+> "name": "Juice",  
+> "nameAr": "عصير",  
+> "image": null,  
+> "categoryId": "cat1",  
+> "categoryName": "Drinks",  
+> "categoryNameAr": "مشروبات",  
+> "isBlocked": false,  
+> "variations": \[  
+> {  
+> "id": "var1",  
+> "name": "Small",  
+> "nameAr": "صغير",  
+> "price": 10,  
+> "isBlocked": false  
+> }  
+> \]  
+> }  
+> \]  
+> }
+
+Only active products and active variations are returned. isBlocked is true when the parent blocked that product, or blocked its category, for this student.
+
+### GET \`/departments/{id}/categories\`
+
+> {  
+> "message": "success",  
+> "data": \[  
+> { "id": "cat1", "name": "Drinks", "nameAr": "مشروبات" }  
+> \]  
+> }
+
+## 9.4 Purchase blocks
+
+Requires financial access.
+
+### POST \`/blocks\`
+
+> { "studentId": "s1", "categoryId": "cat1", "productId": null }
+
+Send **either** categoryId or productId, and the other as null. The student must be linked. The category or product must belong to a department of the student's current organization.
+
+A category block stops every product in that category. A product block stops that product only.
+
+Response:
+
+> {  
+> "id": "bl1",  
+> "studentId": "s1",  
+> "categoryId": "cat1",  
+> "categoryName": "Drinks",  
+> "categoryNameAr": "مشروبات",  
+> "productId": null,  
+> "productName": null,  
+> "productNameAr": null  
+> }
+
+**409** if the same block already exists.
+
+### GET \`/blocks\`
+
+Query: studentId, required. Returns the array of block objects.
+
+### DELETE \`/blocks/{id}\`
+
+Removes that block. **404** if it is not owned by this parent. Response data is {}.
+
+## 9.5 Purchase history
+
+### GET \`/purchases\`
+
+Query: studentId (required), page, limit, startDate, endDate. Requires financial access.
+
+> {  
+> "message": "success",  
+> "data": {  
+> "items": \[  
+> {  
+> "id": "pu1",  
+> "studentId": "s1",  
+> "studentName": "Ahmed",  
+> "department": {  
+> "id": "fd1",  
+> "name": "School Supermarket",  
+> "nameAr": "سوبر ماركت المدرسة"  
+> },  
+> "items": \[  
+> {  
+> "productName": "Juice",  
+> "productNameAr": "عصير",  
+> "variationName": "Small",  
+> "variationNameAr": "صغير",  
+> "quantity": 2,  
+> "unitPrice": 10,  
+> "lineTotal": 20  
+> }  
+> \],  
+> "total": 20,  
+> "createdAt": "2026-12-07T11:05:00Z"  
+> }  
+> \],  
+> "pagination": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 }  
+> }  
+> }
+
+## 9.6 Attendance
+
+No pro check. This is how the parent sees an absence or a drop-off.
+
+### GET \`/attendance\`
+
+Query: studentId (required), date (required).
+
+> {  
+> "message": "success",  
+> "data": \[  
+> {  
+> "tripId": "t1",  
+> "rideName": "Morning Route 1",  
+> "rideNameAr": "رحلة الصباح 1",  
+> "rideType": "morning",  
+> "date": "2026-12-07",  
+> "status": "absent",  
+> "pickupPointId": "p1",  
+> "pickupPointName": "Gate 3",  
+> "pickupPointNameAr": "البوابة 3",  
+> "markedAt": "2026-12-07T05:20:00Z"  
+> }  
+> \]  
+> }
+
+status is boarded, absent, toBeDropped, arrivedHome, or notRiding. The array is empty when the student has no attendance mark that day. One trip produces one row.
+
+GET /home is unchanged, and each of today's trips gains attendanceStatus with the same values, or null when the driver has not marked this student yet.
+
+## 9.7 Transfer requests
+
+No pro check.
+
+### GET \`/transfer-requests\`
+
+Returns pending requests for students linked to this parent. Same object as 6.3.
+
+### POST \`/transfer-requests/{id}/accept\`
+
+No body. The student moves to the requesting organization, as described in 6.3. Response is the transfer request with status accepted and decidedAt set.
+
+### POST \`/transfer-requests/{id}/reject\`
+
+No body. The student stays. Response status is rejected.
+
+Only a parent linked to that student can call these. If more than one parent is linked, the first decision stands. The other parent receives **409**. **409** if the request is not pending. **404** if it is not for one of this parent's children.
+
+## 9.8 Notifications added
+
+GET /notifications gains these alertType values. The object is the same shape as 4.7, and pickupPointId is null for a transfer.
+
+| **alertType**   | **When**                                                                                                                                      |
+|-----------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
+| absent          | Morning: the student was not in the boarding list for their stop. Afternoon: the student was not in the list the driver took from the school. |
+| arrivedHome     | Afternoon: the driver marked this student as arrived home.                                                                                    |
+| transferRequest | An organization asked to take this student. tripId is null. The id of the request is referenceId.                                             |
+
+referenceId is added to every notification object. For a transfer it is the transfer request id. For the other types it is null unless noted.
+
+## Decisions added in v1.3
+
+25. **Financial department** is created by the organization, with isOutsource. Outsource departments request payouts themselves. Other departments do not. The organization requests those payouts. The super admin approves or rejects. Rejected money returns to the department balance.
+
+26. **Student bracelet** braceletNfcId is set by the organization. The student wallet is charged by the parent and spent at the department.
+
+27. **Parent pro plan** is required for wallet, product listing, purchase blocks, purchase history, bracelet payment, and for receiving live location and live trip status. Absence, drop-off, and transfer approval do not need the plan.
+
+28. **Live tracking** uses Socket.IO events location:update, trip:location, and trip:status.
+
+29. **Morning boarding list** is required before leaving a pickup point. Students left off the list are absent.
+
+30. **Afternoon start list** is the students the driver is taking home. POST /trip/students/arrived-home marks who arrived home. Ending the trip does not wait for that mark.
+
+31. **School transfer** of a student who already has an organization waits for a linked parent to accept or reject. A student with no organization is added immediately. A student with no linked parent cannot be transferred.
