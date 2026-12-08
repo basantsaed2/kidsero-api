@@ -64,6 +64,11 @@ export const studentsRepository = {
     });
   },
 
+  /** Contract v1.3 §6.2: braceletNfcId is unique across the platform. */
+  findByBracelet(braceletNfcId: string) {
+    return prisma.student.findUnique({ where: { braceletNfcId }, select: { id: true } });
+  },
+
   async findLatestStudentCode(): Promise<string | null> {
     const latest = await prisma.student.findFirst({
       orderBy: { studentCode: "desc" },
@@ -82,6 +87,7 @@ export const studentsRepository = {
       zoneId: string;
       parentNum: string;
       studentImage: string | null;
+      braceletNfcId: string | null;
     }
   ) {
     return forTenant(organizationId).student.create({
@@ -100,6 +106,7 @@ export const studentsRepository = {
       zoneId?: string;
       parentNum?: string;
       studentImage?: string | null;
+      braceletNfcId?: string | null;
     }
   ) {
     return forTenant(organizationId).student.update({

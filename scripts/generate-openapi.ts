@@ -51,6 +51,10 @@ function errorResponses(codes: number[]): JsonObject {
     403: "Forbidden (wrong panel or missing permission)",
     404: "Resource not found",
     409: "Conflict (duplicate or resource in use)",
+    413: "Request body is too large",
+    422: "Idempotency-Key reused with a different request",
+    502: "Payment provider is unavailable",
+    503: "Payments are not configured, or the provider could not be reached",
   };
   const out: JsonObject = {};
   for (const code of codes) {
@@ -152,7 +156,11 @@ const parentDeviceAuthProperties: JsonObject = {
   },
 };
 
+/** Public payment-provider callbacks (HMAC-signed, no bearer token). */
+const securedNone: JsonObject[] = [];
+
 function securityForPath(p: string) {
+  if (p.startsWith("/api/payments")) return securedNone;
   if (p.startsWith("/api/superadmin")) return securedSuperAdmin;
   if (p.startsWith("/api/organization")) return securedOrg;
   if (p.startsWith("/api/parents")) return securedParent;
@@ -201,6 +209,15 @@ const examples = {
     centerOfCoverageArea: { lat: 30.0561, lng: 31.3301 },
     coverageAreaRadius: 2500,
     points: null,
+  },
+  organizationAccount: {
+    id: "adm-1",
+    name: "Sara Ahmed",
+    email: "sara@school.com",
+    isOwner: false,
+    roleId: "r-1",
+    roleName: "Supervisor",
+    roleNameAr: "مشرف",
   },
   organization: {
     id: "o-1",
@@ -886,6 +903,19 @@ const components: JsonObject = {
         centerOfCoverageArea: { allOf: [ref("LatLngPoint")], nullable: true },
         coverageAreaRadius: { type: "integer", nullable: true },
         points: { type: "array", items: ref("LatLngPoint"), nullable: true },
+      },
+    },
+    OrganizationAccount: {
+      type: "object",
+      description: "Extension (not in contract v2): the logged-in organization user's own account. Owner: isOwner true and role fields null.",
+      properties: {
+        id: { type: "string" },
+        name: { type: "string" },
+        email: { type: "string", format: "email" },
+        isOwner: { type: "boolean" },
+        roleId: { type: "string", nullable: true },
+        roleName: { type: "string", nullable: true },
+        roleNameAr: { type: "string", nullable: true },
       },
     },
     Organization: {
@@ -1649,6 +1679,7 @@ const components: JsonObject = {
             vehicleNum: { type: "integer" },
             driverNum: { type: "integer" },
             userNum: { type: "integer" },
+            parentsNum: { type: "integer", description: "Contract v1.3 §5.1" },
             cities: {
               type: "array",
               items: {
@@ -1758,6 +1789,7 @@ const paths: JsonObject = {
               vehicleNum: 10,
               driverNum: 25,
               userNum: 300,
+              parentsNum: 40,
               cities: [{ cityId: "c-1", cityName: "Cairo", cityNameAr: "القاهرة", organizationNum: 5 }],
             },
           })
@@ -2872,6 +2904,77 @@ const paths: JsonObject = {
         ...errorResponses([401, 403, 404]),
       },
     },
+    put: {
+      tags: ["Organization / Profile"],
+      summary: "Edit the organization profile (owner only, extension)",
+      description:
+        "Not in contract v2 (§2.11 defines only GET). Owner token only: a sub-admin gets 403 whatever the body. All fields optional. " +
+        "logo is a FileUpload (§0.6): omitted or null keeps the current logo; a FileUpload replaces it and the old file is deleted after the save. " +
+        "password (min 6) requires currentPassword (missing → 400, wrong → 400 \"Current password is incorrect\"); it is hashed and never returned; the current token stays valid. " +
+        "email, status, planId, cityId, countryId, orgTypeId, orgCollectCash, cuttingDate, dueDuration and collectDate cannot be changed here → 400 with errors[].field = that key; unknown keys → 400. " +
+        "The owner's login email is changed with PUT /api/organization/account. Response: the updated profile, same shape as GET.",
+      "x-extension": true,
+      requestBody: jsonBody(
+        {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            name: { type: "string", minLength: 1 },
+            nameAr: { type: "string", minLength: 1 },
+            phone: { type: "string", minLength: 1 },
+            address: { type: "string", minLength: 1 },
+            addressAr: { type: "string", minLength: 1 },
+            logo: { allOf: [ref("FileUpload")], nullable: true },
+            password: { type: "string", minLength: 6, writeOnly: true },
+            currentPassword: { type: "string", writeOnly: true, description: "Required when password is sent" },
+          },
+        },
+        { name: "Future School", phone: "+201000000000" }
+      ),
+      responses: {
+        ...okResponse(envelope(ref("Organization"), examples.organization)),
+        ...errorResponses([400, 401, 403, 404]),
+      },
+    },
+  },
+  "/api/organization/account": {
+    get: {
+      tags: ["Organization / Account"],
+      summary: "The logged-in user's own account (extension)",
+      description:
+        "Not in contract v2. Owner token → the organization's login account (isOwner true, role fields null); sub-admin → its own admins row. Never contains a password. No permission needed.",
+      "x-extension": true,
+      responses: {
+        ...okResponse(envelope(ref("OrganizationAccount"), examples.organizationAccount)),
+        ...errorResponses([401, 403, 404]),
+      },
+    },
+    put: {
+      tags: ["Organization / Account"],
+      summary: "Edit the logged-in user's own account (extension)",
+      description:
+        "Not in contract v2. Only the caller's own account (from the token). Sub-admin: name, email, password. Owner: email and password (name → 400; the organization name is edited with PUT /profile). " +
+        "email must be unique across organizations and admins (409). roleId, organizationId and id → 400 (never changeable here). " +
+        "password (min 6) requires currentPassword (missing → 400, wrong → 400 \"Current password is incorrect\"); the current token stays valid. The response never contains a password.",
+      "x-extension": true,
+      requestBody: jsonBody(
+        {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            name: { type: "string", minLength: 1, description: "Sub-admin only" },
+            email: { type: "string", format: "email" },
+            password: { type: "string", minLength: 6, writeOnly: true },
+            currentPassword: { type: "string", writeOnly: true, description: "Required when password is sent" },
+          },
+        },
+        { email: "admin@school.com", password: "newSecret1", currentPassword: "oldSecret1" }
+      ),
+      responses: {
+        ...okResponse(envelope(ref("OrganizationAccount"), examples.organizationAccount)),
+        ...errorResponses([400, 401, 403, 404, 409]),
+      },
+    },
   },
 
   // ── Driver App ────────────────────────────────────────────────────────────
@@ -3324,6 +3427,1472 @@ const paths: JsonObject = {
   },
 };
 
+// ── Contract v1.3 Phase 1: parent plans, subscriptions, Paymob payments ────
+{
+  const schemas = components.schemas as JsonObject;
+  const money = (description?: string): JsonObject => ({
+    type: "number",
+    multipleOf: 0.01,
+    ...(description ? { description } : {}),
+  });
+
+  const parentPlanExample = {
+    id: "pp1",
+    name: "Pro",
+    nameAr: "برو",
+    description: "Wallet, purchase control, and live bus tracking",
+    descriptionAr: "المحفظة والتحكم في المشتريات وتتبع الحافلة",
+    price: 100,
+    durationDays: 30,
+    includesFinancial: true,
+    includesTracking: true,
+    status: "active",
+  };
+  const { status: _s, ...parentPlanPublicExample } = parentPlanExample;
+  const subscriptionExample = {
+    id: "sub1",
+    parentPlanId: "pp1",
+    planName: "Pro",
+    planNameAr: "برو",
+    price: 100,
+    paymentReference: "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11",
+    status: "active",
+    includesFinancial: true,
+    includesTracking: true,
+    startDate: "2026-12-07",
+    endDate: "2027-01-06",
+  };
+  const adminParentExample = {
+    id: "pr1",
+    name: "Hassan",
+    phone: "+201222222222",
+    image: null,
+    children: [
+      { id: "s1", name: "Ahmed", studentCode: "STU-0001", organizationName: "Future School", organizationNameAr: "مدرسة المستقبل" },
+    ],
+    subscription: {
+      parentPlanId: "pp1",
+      planName: "Pro",
+      planNameAr: "برو",
+      status: "active",
+      startDate: "2026-12-01",
+      endDate: "2026-12-31",
+      includesFinancial: true,
+      includesTracking: true,
+    },
+  };
+  const paymentExample = {
+    id: "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11",
+    paymentReference: "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11",
+    purpose: "subscription",
+    parentPlanId: "pp1",
+    studentId: null,
+    amount: 100,
+    currency: "EGP",
+    status: "pending",
+    claimed: false,
+    createdAt: "2026-12-07T09:00:00Z",
+    paidAt: null,
+  };
+
+  const planProps: JsonObject = {
+    name: { type: "string", minLength: 1 },
+    nameAr: { type: "string", minLength: 1 },
+    description: { type: "string", minLength: 1 },
+    descriptionAr: { type: "string", minLength: 1 },
+    price: { ...money("Greater than 0, at most 2 decimals"), exclusiveMinimum: true, minimum: 0 },
+    durationDays: { type: "integer", minimum: 1 },
+    includesFinancial: { type: "boolean", description: "Wallet, products, blocks, purchase history, bracelet pay" },
+    includesTracking: { type: "boolean", description: "Live location and live trip status for the parent" },
+    status: { type: "string", enum: ["active", "inActive"], description: "Parents only see active plans" },
+  };
+  const planRequired = Object.keys(planProps);
+
+  schemas.ParentPlan = {
+    type: "object",
+    required: ["id", ...planRequired],
+    properties: { id: { type: "string", readOnly: true }, ...planProps },
+  };
+  const { status: _ps, ...publicPlanProps } = planProps;
+  schemas.ParentPlanPublic = {
+    type: "object",
+    required: ["id", ...planRequired.filter((k) => k !== "status")],
+    properties: { id: { type: "string" }, ...publicPlanProps },
+  };
+  const subscriptionCore: JsonObject = {
+    parentPlanId: { type: "string", nullable: true, description: "Null only if the plan was deleted later (the snapshot stays)" },
+    planName: { type: "string" },
+    planNameAr: { type: "string" },
+    status: { type: "string", enum: ["active", "canceled"] },
+    startDate: { type: "string", format: "date" },
+    endDate: { type: "string", format: "date", description: "startDate + durationDays, inclusive (APP_TIMEZONE)" },
+    includesFinancial: { type: "boolean" },
+    includesTracking: { type: "boolean" },
+  };
+  schemas.ParentSubscription = {
+    type: "object",
+    required: ["id", "parentPlanId", "planName", "planNameAr", "price", "paymentReference", "status", "includesFinancial", "includesTracking", "startDate", "endDate"],
+    properties: {
+      id: { type: "string" },
+      ...subscriptionCore,
+      price: money("Plan price at subscribe time (snapshot)"),
+      paymentReference: { type: "string", description: "The payments.id that paid for this subscription (provisional)" },
+    },
+  };
+  schemas.AdminParent = {
+    type: "object",
+    required: ["id", "name", "phone", "image", "children", "subscription"],
+    properties: {
+      id: { type: "string" },
+      name: { type: "string" },
+      phone: { type: "string" },
+      image: { type: "string", nullable: true },
+      children: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["id", "name", "studentCode", "organizationName", "organizationNameAr"],
+          properties: {
+            id: { type: "string" },
+            name: { type: "string" },
+            studentCode: { type: "string" },
+            organizationName: { type: "string", nullable: true },
+            organizationNameAr: { type: "string", nullable: true },
+          },
+        },
+      },
+      subscription: {
+        type: "object",
+        nullable: true,
+        description: "The active subscription with the latest endDate, or null",
+        properties: subscriptionCore,
+      },
+    },
+  };
+  schemas.Payment = {
+    type: "object",
+    "x-extension": true,
+    required: ["id", "paymentReference", "purpose", "parentPlanId", "studentId", "amount", "currency", "status", "claimed", "createdAt", "paidAt"],
+    properties: {
+      id: { type: "string" },
+      paymentReference: { type: "string", description: "Same as id. Send it to POST /subscribe (or /wallet/charge)." },
+      purpose: { type: "string", enum: ["subscription", "wallet"] },
+      parentPlanId: { type: "string", nullable: true },
+      studentId: { type: "string", nullable: true },
+      amount: money(),
+      currency: { type: "string", enum: ["EGP"] },
+      status: { type: "string", enum: ["pending", "paid", "failed", "refunded"] },
+      claimed: { type: "boolean", description: "True once a subscription or wallet charge used it" },
+      createdAt: { type: "string", format: "date-time" },
+      paidAt: { type: "string", format: "date-time", nullable: true },
+    },
+  };
+  schemas.PaymentCheckout = {
+    allOf: [
+      ref("Payment"),
+      {
+        type: "object",
+        required: ["checkout"],
+        properties: {
+          checkout: {
+            type: "object",
+            required: ["publicKey", "clientSecret", "checkoutUrl"],
+            properties: {
+              publicKey: { type: "string", description: "Paymob public key (for the mobile SDKs)" },
+              clientSecret: { type: "string", description: "Intention client secret; never stored by the server" },
+              checkoutUrl: { type: "string", description: "Paymob Unified Checkout URL" },
+            },
+          },
+        },
+      },
+    ],
+  };
+
+  Object.assign(paths, {
+    ...buildCrudPaths({
+      basePath: "/api/superadmin/parent-plans",
+      tag: "Super Admin / Parent Plans",
+      resourceName: "parent plan",
+      schemaRef: "ParentPlan",
+      example: parentPlanExample,
+      createBodySchema: { type: "object", required: planRequired, properties: planProps },
+      createExample: (({ id: _id, ...rest }) => rest)(parentPlanExample),
+      updateBodySchema: { type: "object", properties: planProps },
+      updateExample: { price: 120, status: "inActive" },
+      extraListParams: [queryParam("status", { type: "string", enum: ["active", "inActive"] }, "Filter by status")],
+    }),
+    "/api/superadmin/parents": {
+      get: {
+        tags: ["Super Admin / Parents"],
+        summary: "List parents with their children and active subscription (read-only)",
+        parameters: [
+          ...paginationQueryParams.filter((p) => p.name !== "search"),
+          queryParam("search", { type: "string" }, "Name or phone"),
+          queryParam("hasActivePlan", { type: "string", enum: ["true", "false"] }, "Only parents with / without an active subscription"),
+        ],
+        responses: {
+          ...okResponse(paginated("AdminParent", adminParentExample)),
+          ...errorResponses([400, 401, 403]),
+        },
+      },
+    },
+    "/api/parents/parent-plans": {
+      get: {
+        tags: ["Parent App / Plans"],
+        summary: "Active parent plans (no pro check)",
+        responses: {
+          ...okResponse(envelope({ type: "array", items: ref("ParentPlanPublic") }, [parentPlanPublicExample])),
+          ...errorResponses([401, 403]),
+        },
+      },
+    },
+    "/api/parents/subscribe": {
+      post: {
+        tags: ["Parent App / Plans"],
+        summary: "Subscribe to a plan with a completed payment",
+        description:
+          "paymentReference is the id of a paid payment from POST /api/parents/payments (provisional). 404 plan missing or inactive; 409 already subscribed; 404 unknown or another parent's payment; 400 payment not completed or not matching; 409 payment already used.",
+        requestBody: jsonBody(
+          {
+            type: "object",
+            required: ["parentPlanId", "paymentReference"],
+            properties: { parentPlanId: { type: "string" }, paymentReference: { type: "string", maxLength: 191 } },
+          },
+          { parentPlanId: "pp1", paymentReference: subscriptionExample.paymentReference }
+        ),
+        responses: {
+          ...createdResponse(envelope(ref("ParentSubscription"), subscriptionExample)),
+          ...errorResponses([400, 401, 403, 404, 409]),
+        },
+      },
+    },
+    "/api/parents/subscription": {
+      get: {
+        tags: ["Parent App / Plans"],
+        summary: "The active subscription, or data: null",
+        responses: {
+          ...okResponse(envelope({ ...ref("ParentSubscription"), nullable: true } as JsonObject, subscriptionExample)),
+          ...errorResponses([401, 403]),
+        },
+      },
+    },
+    "/api/parents/payments": {
+      post: {
+        tags: ["Parent App / Payments"],
+        summary: "Start a Paymob payment (Not in contract v1.3)",
+        "x-extension": true,
+        description:
+          "Extension, not in contract v1.3. Creates a pending payment and a Paymob intention. For a subscription the amount is the plan price from the database (an amount key is rejected). A wallet charge needs a linked student and an active financial plan (403 Pro plan required). Only a verified Paymob callback can make the payment paid.",
+        requestBody: jsonBody(
+          {
+            oneOf: [
+              {
+                type: "object",
+                required: ["purpose", "parentPlanId"],
+                additionalProperties: false,
+                properties: { purpose: { type: "string", enum: ["subscription"] }, parentPlanId: { type: "string" } },
+              },
+              {
+                type: "object",
+                required: ["purpose", "studentId", "amount"],
+                additionalProperties: false,
+                properties: {
+                  purpose: { type: "string", enum: ["wallet"] },
+                  studentId: { type: "string" },
+                  amount: { ...money("Greater than 0, at most 2 decimals"), exclusiveMinimum: true, minimum: 0 },
+                },
+              },
+            ],
+          },
+          { purpose: "subscription", parentPlanId: "pp1" }
+        ),
+        responses: {
+          ...createdResponse(
+            envelope(ref("PaymentCheckout"), {
+              ...paymentExample,
+              checkout: {
+                publicKey: "egy_pk_test_xxx",
+                clientSecret: "egy_csk_test_xxx",
+                checkoutUrl: "https://eg.checkout.paymob.com/?publicKey=egy_pk_test_xxx&clientSecret=egy_csk_test_xxx",
+              },
+            })
+          ),
+          ...errorResponses([400, 401, 403, 404, 409, 502, 503]),
+        },
+      },
+    },
+    "/api/parents/payments/{id}": {
+      get: {
+        tags: ["Parent App / Payments"],
+        summary: "Status of the parent's own payment (Not in contract v1.3)",
+        "x-extension": true,
+        parameters: [pathParam("id", "Payment id (= paymentReference)")],
+        responses: {
+          ...okResponse(envelope(ref("Payment"), { ...paymentExample, status: "paid", paidAt: "2026-12-07T09:01:00Z" })),
+          ...errorResponses([401, 403, 404]),
+        },
+      },
+    },
+    "/api/payments/paymob/processed": {
+      post: {
+        tags: ["Payments / Webhooks"],
+        summary: "Paymob Transaction Processed callback (Not in contract v1.3)",
+        "x-extension": true,
+        security: securedNone,
+        description:
+          "Extension, not in contract v1.3. Called by Paymob only. No bearer token: the `hmac` query parameter (HMAC-SHA512 over Paymob's documented fields) must be valid, otherwise 401 and nothing changes. Body limit 64 KB. A success is confirmed with Paymob's transaction inquiry API before the payment becomes paid. Duplicate callbacks are no-ops.",
+        parameters: [queryParam("hmac", { type: "string" }, "HMAC-SHA512 hex computed by Paymob", true)],
+        requestBody: jsonBody(
+          {
+            type: "object",
+            required: ["type", "obj"],
+            properties: { type: { type: "string", example: "TRANSACTION" }, obj: { type: "object", additionalProperties: true } },
+          },
+          { type: "TRANSACTION", obj: { id: 192036465, success: true, pending: false, amount_cents: 10000, currency: "EGP", order: { id: 217503754, merchant_order_id: paymentExample.id } } }
+        ),
+        responses: {
+          ...okResponse(envelope({ type: "object", properties: { outcome: { type: "string" } } }, { outcome: "paid" })),
+          ...errorResponses([400, 401, 413, 503]),
+        },
+      },
+    },
+  });
+}
+
+// ── Contract v1.3 Phase 2: attendance, transfers, notification types ───────
+{
+  const schemas = components.schemas as JsonObject;
+  const attendanceStatuses = ["boarded", "absent", "toBeDropped", "arrivedHome", "notRiding"];
+  const studentRef = { type: "object", required: ["id", "name"], properties: { id: { type: "string" }, name: { type: "string" } } };
+  const orgRef = {
+    type: "object",
+    required: ["id", "name", "nameAr"],
+    properties: { id: { type: "string" }, name: { type: "string" }, nameAr: { type: "string", nullable: true } },
+  };
+
+  // §9.8: new alert types, referenceId, nullable trip fields.
+  const notif = schemas.ParentNotification as { required: string[]; properties: Record<string, JsonObject> };
+  notif.properties.alertType = {
+    type: "string",
+    enum: ["driverComing", "arrived", "stopUpdated", "absent", "arrivedHome", "transferRequest"],
+  };
+  notif.properties.tripId = { type: "string", nullable: true, description: "trip_run id (same as GET /home); null for a transfer" };
+  notif.properties.rideName = { type: "string", nullable: true };
+  notif.properties.pickupPointId = { type: "string", nullable: true, description: "null for a transfer (and for absent/arrivedHome of a child without a stop)" };
+  notif.properties.pickupPointName = { type: "string", nullable: true };
+  notif.properties.order = { type: "integer", nullable: true, description: "null when pickupPointId is null" };
+  notif.properties.referenceId = { type: "string", nullable: true, description: "Transfer request id for transferRequest, else null" };
+  notif.required.splice(notif.required.indexOf("createdAt"), 0, "referenceId");
+  (examples.parentNotification as Record<string, unknown>).referenceId = null;
+
+  // §9.6: GET /home gains attendanceStatus per trip.
+  const homeTrip = schemas.ParentHomeTrip as { required: string[]; properties: Record<string, JsonObject> };
+  homeTrip.properties = Object.fromEntries(
+    Object.entries(homeTrip.properties).flatMap(([k, v]) =>
+      k === "status"
+        ? [[k, v], ["attendanceStatus", { type: "string", enum: attendanceStatuses, nullable: true, description: "null until the driver marks this child" }]]
+        : [[k, v]]
+    )
+  );
+  homeTrip.required.splice(homeTrip.required.indexOf("status") + 1, 0, "attendanceStatus");
+
+  schemas.ParentAttendance = {
+    type: "object",
+    required: ["tripId", "rideName", "rideNameAr", "rideType", "date", "status", "pickupPointId", "pickupPointName", "pickupPointNameAr", "markedAt"],
+    properties: {
+      tripId: { type: "string", description: "trip_run id" },
+      rideName: { type: "string" },
+      rideNameAr: { type: "string", nullable: true },
+      rideType: { type: "string", enum: ["morning", "afternoon"] },
+      date: { type: "string", format: "date" },
+      status: { type: "string", enum: attendanceStatuses },
+      pickupPointId: { type: "string", nullable: true },
+      pickupPointName: { type: "string", nullable: true },
+      pickupPointNameAr: { type: "string", nullable: true },
+      markedAt: { type: "string", format: "date-time" },
+    },
+  };
+  schemas.StudentTransfer = {
+    type: "object",
+    required: ["id", "status", "student", "fromOrganization", "toOrganization", "grade", "classroom", "zoneId", "createdAt", "decidedAt"],
+    properties: {
+      id: { type: "string" },
+      status: { type: "string", enum: ["pending", "accepted", "rejected", "canceled"] },
+      student: {
+        type: "object",
+        required: ["id", "name", "studentCode"],
+        properties: { id: { type: "string" }, name: { type: "string" }, studentCode: { type: "string" } },
+      },
+      fromOrganization: { ...orgRef, nullable: true },
+      toOrganization: orgRef,
+      grade: { type: "string" },
+      classroom: { type: "string" },
+      zoneId: { type: "string", nullable: true },
+      createdAt: { type: "string", format: "date-time" },
+      decidedAt: { type: "string", format: "date-time", nullable: true },
+    },
+  };
+  const transferExample = {
+    id: "tr1",
+    status: "pending",
+    student: { id: "s1", name: "Ahmed", studentCode: "STU-0001" },
+    fromOrganization: { id: "o1", name: "Future School", nameAr: "مدرسة المستقبل" },
+    toOrganization: { id: "o2", name: "Nile School", nameAr: "مدرسة النيل" },
+    grade: "5",
+    classroom: "A",
+    zoneId: "z9",
+    createdAt: "2026-12-07T12:00:00Z",
+    decidedAt: null,
+  };
+
+  // §7.2: afternoon start list; strict driver schemas.
+  const start = (paths["/api/drivers/trip/start"] as Record<string, JsonObject>).post!;
+  start.description =
+    "Morning trip: body { tripId } only (studentIds → 400). Afternoon trip: studentIds is required (400 if missing) and must be a subset of the trip's students (400 otherwise): listed students become toBeDropped, the others notRiding (absent notification to their parents). Extra keys → 400.";
+  start.requestBody = jsonBody(
+    {
+      type: "object",
+      required: ["tripId"],
+      additionalProperties: false,
+      properties: {
+        tripId: { type: "string", description: "trip_run.id" },
+        studentIds: { type: "array", items: { type: "string" }, uniqueItems: true, description: "Afternoon trips only: the students taken home" },
+      },
+    },
+    { tripId: "run-1", studentIds: ["s1", "s3"] }
+  );
+  for (const p of ["/api/drivers/trip/end", "/api/drivers/trip/pickup-point/arrive", "/api/drivers/trip/pickup-point/complete"]) {
+    const op = (paths[p] as Record<string, JsonObject>).post!;
+    ((op.requestBody as JsonObject).content as Record<string, { schema: JsonObject }>)["application/json"]!.schema.additionalProperties = false;
+  }
+  (paths["/api/drivers/trip/pickup-point/complete"] as Record<string, JsonObject>).post!.description =
+    "Morning trip: 409 \"Boarding list is required\" until POST /trip/pickup-point/boarding succeeded for this stop.";
+
+  // §6.3: add-existing.
+  const addExisting = (paths["/api/organization/students/add-existing"] as Record<string, JsonObject>).post!;
+  addExisting.description =
+    "Student in no organization → added immediately (201, data = the student). Student in another organization → the student does not move: a transfer request is created and every linked parent is notified (201, message \"Transfer request sent to the parent\", data = the transfer request). 409: already in this organization, no linked parent (\"No parent is linked to this student\"), or a pending request exists. Permission: students create.";
+  addExisting.responses = {
+    "201": {
+      description: "Added immediately (data = Student) or transfer request created (data = StudentTransfer)",
+      content: {
+        "application/json": {
+          schema: {
+            type: "object",
+            required: ["message", "data"],
+            properties: { message: { type: "string" }, data: { oneOf: [ref("Student"), ref("StudentTransfer")] } },
+          },
+          examples: {
+            added: { value: { message: "success", data: examples.student } },
+            transfer: { value: { message: "Transfer request sent to the parent", data: transferExample } },
+          },
+        },
+      },
+    },
+    ...errorResponses([400, 401, 403, 404, 409]),
+  };
+
+  Object.assign(paths, {
+    "/api/drivers/trip/pickup-point/boarding": {
+      post: {
+        tags: ["Driver App / Trips"],
+        summary: "Save the boarding list of the current arrived stop (morning trips)",
+        description:
+          "Contract v1.3 §7.1. Called after arrive and before complete. studentIds = the students of THIS stop who got on (may be empty); the others assigned to this stop become absent (notification absent to their parents). Sending it again before complete replaces the list. 400: an id not assigned to this stop on this trip. 409: afternoon trip, not the current arrived stop, or trip not inProgress.",
+        requestBody: jsonBody(
+          {
+            type: "object",
+            required: ["tripId", "pickupPointId", "studentIds"],
+            additionalProperties: false,
+            properties: {
+              tripId: { type: "string", description: "trip_run.id" },
+              pickupPointId: { type: "string" },
+              studentIds: { type: "array", items: { type: "string" }, uniqueItems: true },
+            },
+          },
+          { tripId: "t1", pickupPointId: "p1", studentIds: ["s1"] }
+        ),
+        responses: {
+          ...okResponse(
+            envelope(
+              {
+                type: "object",
+                required: ["tripId", "pickupPointId", "boarded", "absent"],
+                properties: {
+                  tripId: { type: "string" },
+                  pickupPointId: { type: "string" },
+                  boarded: { type: "array", items: studentRef },
+                  absent: { type: "array", items: studentRef },
+                },
+              },
+              { tripId: "t1", pickupPointId: "p1", boarded: [{ id: "s1", name: "Ahmed" }], absent: [{ id: "s2", name: "Mona" }] }
+            )
+          ),
+          ...errorResponses([400, 401, 403, 404, 409]),
+        },
+      },
+    },
+    "/api/drivers/trip/students/arrived-home": {
+      post: {
+        tags: ["Driver App / Trips"],
+        summary: "Mark students as arrived home (afternoon trips)",
+        description:
+          "Contract v1.3 §7.2. Every id must currently be toBeDropped; they become arrivedHome (notification arrivedHome to their parents). Can be called more than once. 409: morning trip, a student not toBeDropped, or trip not inProgress. Ending the trip does not require it.",
+        requestBody: jsonBody(
+          {
+            type: "object",
+            required: ["tripId", "studentIds"],
+            additionalProperties: false,
+            properties: {
+              tripId: { type: "string", description: "trip_run.id" },
+              studentIds: { type: "array", items: { type: "string" }, minItems: 1, uniqueItems: true },
+            },
+          },
+          { tripId: "t1", studentIds: ["s1"] }
+        ),
+        responses: {
+          ...okResponse(
+            envelope(
+              {
+                type: "object",
+                required: ["tripId", "arrivedHome"],
+                properties: {
+                  tripId: { type: "string" },
+                  arrivedHome: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      required: ["id", "name", "markedAt"],
+                      properties: { id: { type: "string" }, name: { type: "string" }, markedAt: { type: "string", format: "date-time" } },
+                    },
+                  },
+                },
+              },
+              { tripId: "t1", arrivedHome: [{ id: "s1", name: "Ahmed", markedAt: "2026-12-07T14:10:00Z" }] }
+            )
+          ),
+          ...errorResponses([400, 401, 403, 404, 409]),
+        },
+      },
+    },
+    "/api/organization/student-transfers": {
+      get: {
+        tags: ["Organization / Students"],
+        summary: "Transfer requests TO this organization",
+        description: "Contract v1.3 §6.3. Permission: student_transfers view.",
+        parameters: [
+          queryParam("page", { type: "integer", minimum: 1 }, "Page number"),
+          queryParam("limit", { type: "integer", minimum: 1, maximum: 100 }, "Page size"),
+          queryParam("status", { type: "string", enum: ["pending", "accepted", "rejected", "canceled"] }, "Filter by status"),
+        ],
+        responses: {
+          ...okResponse(paginated("StudentTransfer", transferExample)),
+          ...errorResponses([400, 401, 403]),
+        },
+      },
+    },
+    "/api/organization/student-transfers/{id}": {
+      delete: {
+        tags: ["Organization / Students"],
+        summary: "Cancel a pending transfer request created by this organization",
+        description: "Contract v1.3 §6.3. 404 if not a request of this organization; 409 if it is no longer pending. Permission: student_transfers delete.",
+        parameters: [pathParam("id")],
+        responses: {
+          ...okResponse(envelope({ type: "object" }, {})),
+          ...errorResponses([401, 403, 404, 409]),
+        },
+      },
+    },
+    "/api/parents/attendance": {
+      get: {
+        tags: ["Parent App"],
+        summary: "Attendance of a linked child on a date (one row per trip)",
+        description: "Contract v1.3 §9.6. No Pro check. 404 if the child is not linked. Empty array when nothing is marked.",
+        parameters: [
+          queryParam("studentId", { type: "string" }, "Linked child", true),
+          queryParam("date", { type: "string", format: "date" }, "YYYY-MM-DD", true),
+        ],
+        responses: {
+          ...okResponse(
+            envelope({ type: "array", items: ref("ParentAttendance") }, [
+              {
+                tripId: "t1",
+                rideName: "Morning Route 1",
+                rideNameAr: "رحلة الصباح 1",
+                rideType: "morning",
+                date: "2026-12-07",
+                status: "absent",
+                pickupPointId: "p1",
+                pickupPointName: "Gate 3",
+                pickupPointNameAr: "البوابة 3",
+                markedAt: "2026-12-07T05:20:00Z",
+              },
+            ])
+          ),
+          ...errorResponses([400, 401, 403, 404]),
+        },
+      },
+    },
+    "/api/parents/transfer-requests": {
+      get: {
+        tags: ["Parent App"],
+        summary: "Pending transfer requests for linked children",
+        description: "Contract v1.3 §9.7. No Pro check.",
+        responses: {
+          ...okResponse(envelope({ type: "array", items: ref("StudentTransfer") }, [transferExample])),
+          ...errorResponses([401, 403]),
+        },
+      },
+    },
+    "/api/parents/transfer-requests/{id}/accept": {
+      post: {
+        tags: ["Parent App"],
+        summary: "Accept a transfer request (the student moves)",
+        description:
+          "Contract v1.3 §9.7. No body. Only a linked parent; the first decision stands (the other parent gets 409). 404 if not for one of this parent's children. 409: not pending, the student is on an inProgress trip of the current organization, or the requesting organization is inactive / the zone no longer exists (the request becomes canceled).",
+        parameters: [pathParam("id")],
+        responses: {
+          ...okResponse(envelope(ref("StudentTransfer"), { ...transferExample, status: "accepted", decidedAt: "2026-12-07T13:00:00Z" })),
+          ...errorResponses([401, 403, 404, 409]),
+        },
+      },
+    },
+    "/api/parents/transfer-requests/{id}/reject": {
+      post: {
+        tags: ["Parent App"],
+        summary: "Reject a transfer request (the student stays)",
+        description: "Contract v1.3 §9.7. No body. Same rules as accept.",
+        parameters: [pathParam("id")],
+        responses: {
+          ...okResponse(envelope(ref("StudentTransfer"), { ...transferExample, status: "rejected", decidedAt: "2026-12-07T13:00:00Z" })),
+          ...errorResponses([401, 403, 404, 409]),
+        },
+      },
+    },
+  });
+}
+
+// ── Contract v1.3 Phase 3: financial departments, bracelet, wallets, payouts, financial app ──
+{
+  const schemas = components.schemas as Record<string, JsonObject>;
+  const money = (description?: string): JsonObject => ({
+    type: "number",
+    multipleOf: 0.01,
+    ...(description ? { description } : {}),
+  });
+  const positiveMoney = (description: string): JsonObject => ({ ...money(description), minimum: 0, exclusiveMinimum: true });
+  const idemHeader = (required: boolean): JsonObject => ({
+    name: "Idempotency-Key",
+    in: "header",
+    required,
+    description:
+      "8–128 of [A-Za-z0-9_.:-]. Same key + same body → the stored response with header Idempotent-Replay: true; another body → 422; still running → 409. Keys expire after 24 h.",
+    schema: { type: "string", minLength: 8, maxLength: 128, pattern: "^[A-Za-z0-9_.:-]+$" },
+  });
+  const dateQuery = (name: string, required: boolean) =>
+    queryParam(name, { type: "string", format: "date" }, "YYYY-MM-DD (APP_TIMEZONE day)", required);
+  const pageParams = paginationQueryParams.filter((p) => p.name !== "search");
+  const securedFinancial = [{ financialAuth: [] }];
+  const fileOrNull: JsonObject = { allOf: [ref("FileUpload")], nullable: true };
+  const payoutStatus = queryParam("status", { type: "string", enum: ["pending", "approved", "rejected"] }, "Filter by status");
+
+  (components.securitySchemes as JsonObject).financialAuth = {
+    type: "http",
+    scheme: "bearer",
+    bearerFormat: "JWT",
+    description: "JWT Bearer token returned from /api/financial/login (panel financial, sub = department id)",
+  };
+
+  // Student gains the bracelet and a read-only wallet balance.
+  const student = schemas.Student as { required: string[]; properties: JsonObject };
+  student.properties.braceletNfcId = { type: "string", nullable: true, maxLength: 64, description: "Unique platform-wide (409 on duplicate)" };
+  student.properties.walletBalance = { ...money("Read-only; changed only by wallet charges and bracelet payments"), readOnly: true };
+  student.required.push("braceletNfcId", "walletBalance");
+  for (const p of ["/api/organization/students", "/api/organization/students/{id}"]) {
+    const item = paths[p] as Record<string, { requestBody?: { content: { "application/json": { schema: { properties: JsonObject } } } } }>;
+    for (const op of [item.post, item.put]) {
+      if (op?.requestBody) {
+        op.requestBody.content["application/json"].schema.properties.braceletNfcId = {
+          type: "string",
+          nullable: true,
+          maxLength: 64,
+          description: "NFC bracelet id; unique (409). walletBalance is read-only and ignored.",
+        };
+      }
+    }
+  }
+
+  const namePair = { id: { type: "string" }, name: { type: "string" }, nameAr: { type: "string" } };
+  const walletProps = { availableBalance: money(), pendingPayout: money() };
+  schemas.DepartmentWallet = { type: "object", required: Object.keys(walletProps), properties: walletProps };
+  schemas.FinancialDepartment = {
+    type: "object",
+    required: ["id", "name", "nameAr", "phone", "isOutsource", "logo", "wallet", "createdAt"],
+    properties: {
+      ...namePair,
+      phone: { type: "string" },
+      isOutsource: { type: "boolean" },
+      logo: { type: "string", format: "uri", nullable: true },
+      wallet: ref("DepartmentWallet"),
+      createdAt: { type: "string", format: "date-time" },
+    },
+  };
+  schemas.FinancialUser = {
+    type: "object",
+    required: ["id", "name", "nameAr", "phone", "logo", "isOutsource", "organization"],
+    properties: {
+      ...namePair,
+      phone: { type: "string" },
+      logo: { type: "string", format: "uri", nullable: true },
+      isOutsource: { type: "boolean" },
+      organization: { type: "object", required: ["id", "name", "nameAr"], properties: namePair },
+    },
+  };
+  schemas.Payout = {
+    type: "object",
+    required: ["id", "amount", "status", "requestedBy", "note", "financialDepartment", "organization", "createdAt", "decidedAt", "rejectReason"],
+    properties: {
+      id: { type: "string" },
+      amount: money(),
+      status: { type: "string", enum: ["pending", "approved", "rejected"] },
+      requestedBy: { type: "string", enum: ["organization", "department"] },
+      note: { type: "string", nullable: true },
+      financialDepartment: {
+        type: "object",
+        required: ["id", "name", "nameAr", "isOutsource"],
+        properties: { ...namePair, isOutsource: { type: "boolean" } },
+      },
+      organization: { type: "object", required: ["id", "name", "nameAr"], properties: namePair },
+      createdAt: { type: "string", format: "date-time" },
+      decidedAt: { type: "string", format: "date-time", nullable: true },
+      rejectReason: { type: "string", nullable: true },
+    },
+  };
+  schemas.ProductCategory = { type: "object", required: ["id", "name", "nameAr"], properties: namePair };
+  const variationProps = { ...namePair, price: money(), isActive: { type: "boolean" } };
+  schemas.Product = {
+    type: "object",
+    required: ["id", "name", "nameAr", "categoryId", "categoryName", "categoryNameAr", "isActive", "image", "variations", "createdAt"],
+    properties: {
+      ...namePair,
+      categoryId: { type: "string" },
+      categoryName: { type: "string" },
+      categoryNameAr: { type: "string" },
+      isActive: { type: "boolean" },
+      image: { type: "string", format: "uri", nullable: true },
+      variations: { type: "array", items: { type: "object", required: Object.keys(variationProps), properties: variationProps } },
+      createdAt: { type: "string", format: "date-time" },
+    },
+  };
+  const itemProps = {
+    productName: { type: "string" },
+    productNameAr: { type: "string" },
+    variationName: { type: "string" },
+    variationNameAr: { type: "string" },
+    quantity: { type: "integer" },
+    unitPrice: money("Snapshot at payment time"),
+    lineTotal: money(),
+  };
+  schemas.PurchaseItem = { type: "object", required: Object.keys(itemProps), properties: itemProps };
+  schemas.PayResult = {
+    type: "object",
+    required: ["id", "student", "items", "total", "studentWalletBalance", "createdAt"],
+    properties: {
+      id: { type: "string" },
+      student: { type: "object", properties: { id: { type: "string" }, name: { type: "string" }, studentCode: { type: "string" } } },
+      items: {
+        type: "array",
+        items: { allOf: [ref("PurchaseItem"), { type: "object", properties: { productId: { type: "string" }, variationId: { type: "string" } } }] },
+      },
+      total: money(),
+      studentWalletBalance: money(),
+      createdAt: { type: "string", format: "date-time" },
+    },
+  };
+  schemas.ParentPurchase = {
+    type: "object",
+    required: ["id", "studentId", "studentName", "department", "items", "total", "createdAt"],
+    properties: {
+      id: { type: "string" },
+      studentId: { type: "string" },
+      studentName: { type: "string" },
+      department: { type: "object", required: ["id", "name", "nameAr"], properties: namePair },
+      items: { type: "array", items: ref("PurchaseItem") },
+      total: money(),
+      createdAt: { type: "string", format: "date-time" },
+    },
+  };
+  schemas.DepartmentTransaction = {
+    type: "object",
+    required: ["id", "type", "amount", "referenceId", "createdAt"],
+    properties: {
+      id: { type: "string" },
+      type: { type: "string", enum: ["sale", "payoutHold", "payoutRejected"] },
+      amount: money("Signed: sale +, payoutHold −, payoutRejected +"),
+      referenceId: { type: "string", description: "Purchase id (sale) or payout id" },
+      createdAt: { type: "string", format: "date-time" },
+    },
+  };
+  schemas.WalletTransaction = {
+    type: "object",
+    required: ["id", "type", "amount", "createdAt"],
+    properties: {
+      id: { type: "string" },
+      type: { type: "string", enum: ["charge", "purchase"] },
+      amount: money("Always > 0; a charge adds it, a purchase removes it"),
+      createdAt: { type: "string", format: "date-time" },
+    },
+  };
+  const blockProps = {
+    id: { type: "string" },
+    studentId: { type: "string" },
+    categoryId: { type: "string", nullable: true },
+    categoryName: { type: "string", nullable: true },
+    categoryNameAr: { type: "string", nullable: true },
+    productId: { type: "string", nullable: true },
+    productName: { type: "string", nullable: true },
+    productNameAr: { type: "string", nullable: true },
+  };
+  schemas.PurchaseBlock = { type: "object", required: Object.keys(blockProps), properties: blockProps };
+
+  const deptExample = {
+    id: "fd1",
+    name: "School Market",
+    nameAr: "ماركت المدرسة",
+    phone: "+201011112222",
+    isOutsource: false,
+    logo: null,
+    wallet: { availableBalance: 1250.5, pendingPayout: 200 },
+    createdAt: "2026-12-20T08:00:00Z",
+  };
+  const orgRef = { id: "o1", name: "Green School", nameAr: "مدرسة الخضراء" };
+  const financialUserExample = {
+    id: "fd1",
+    name: "School Market",
+    nameAr: "ماركت المدرسة",
+    phone: "+201011112222",
+    logo: null,
+    isOutsource: true,
+    organization: orgRef,
+  };
+  const payoutExample = {
+    id: "po1",
+    amount: 500,
+    status: "pending",
+    requestedBy: "organization",
+    note: "Week 1",
+    financialDepartment: { id: "fd1", name: "School Market", nameAr: "ماركت المدرسة", isOutsource: false },
+    organization: orgRef,
+    createdAt: "2026-12-21T10:00:00Z",
+    decidedAt: null,
+    rejectReason: null,
+  };
+  const categoryExample = { id: "c1", name: "Drinks", nameAr: "مشروبات" };
+  const productExample = {
+    id: "p1",
+    name: "Juice",
+    nameAr: "عصير",
+    categoryId: "c1",
+    categoryName: "Drinks",
+    categoryNameAr: "مشروبات",
+    isActive: true,
+    image: null,
+    variations: [{ id: "v1", name: "Large", nameAr: "كبير", price: 12.5, isActive: true }],
+    createdAt: "2026-12-20T08:00:00Z",
+  };
+  const itemExample = {
+    productName: "Juice",
+    productNameAr: "عصير",
+    variationName: "Large",
+    variationNameAr: "كبير",
+    quantity: 2,
+    unitPrice: 12.5,
+    lineTotal: 25,
+  };
+  const payExample = {
+    id: "pu1",
+    student: { id: "s1", name: "Ahmed", studentCode: "STU-0001" },
+    items: [{ productId: "p1", variationId: "v1", ...itemExample }],
+    total: 25,
+    studentWalletBalance: 75.25,
+    createdAt: "2026-12-21T09:30:00Z",
+  };
+  const parentPurchaseExample = {
+    id: "pu1",
+    studentId: "s1",
+    studentName: "Ahmed",
+    department: { id: "fd1", name: "School Market", nameAr: "ماركت المدرسة" },
+    items: [itemExample],
+    total: 25,
+    createdAt: "2026-12-21T09:30:00Z",
+  };
+  const blockExample = {
+    id: "b1",
+    studentId: "s1",
+    categoryId: "c1",
+    categoryName: "Drinks",
+    categoryNameAr: "مشروبات",
+    productId: null,
+    productName: null,
+    productNameAr: null,
+  };
+  const dateRange = [dateQuery("startDate", true), dateQuery("endDate", true)];
+  const optionalDateRange = [dateQuery("startDate", false), dateQuery("endDate", false)];
+  const payoutBody = jsonBody(
+    {
+      type: "object",
+      required: ["amount"],
+      properties: {
+        amount: positiveMoney("> 0, at most 2 decimals, at most availableBalance"),
+        note: { type: "string", maxLength: 500, nullable: true },
+      },
+    },
+    { amount: 500, note: "Week 1" }
+  );
+  const deptProps: JsonObject = {
+    name: { type: "string", minLength: 1 },
+    nameAr: { type: "string", minLength: 1 },
+    phone: { type: "string", minLength: 1, description: "Unique among financial departments" },
+    password: { type: "string", minLength: 6, writeOnly: true },
+    isOutsource: { type: "boolean" },
+    logo: fileOrNull,
+  };
+  const variationIn: JsonObject = {
+    type: "object",
+    required: ["name", "nameAr", "price", "isActive"],
+    properties: {
+      id: { type: "string", description: "PUT: with id → update; without → create; a stored variation left out is deleted (409 if sold)" },
+      name: { type: "string" },
+      nameAr: { type: "string" },
+      price: positiveMoney("> 0, at most 2 decimals"),
+      isActive: { type: "boolean" },
+    },
+  };
+  const productProps: JsonObject = {
+    name: { type: "string", minLength: 1 },
+    nameAr: { type: "string", minLength: 1 },
+    categoryId: { type: "string" },
+    isActive: { type: "boolean" },
+    image: fileOrNull,
+    variations: { type: "array", minItems: 1, maxItems: 50, items: variationIn },
+  };
+  const ft = (s: string) => `Financial App / ${s}`;
+  const deptTag = "Organization / Financial Departments";
+
+  Object.assign(paths, {
+    // ── Organization (§6.1) ──
+    ...buildCrudPaths({
+      basePath: "/api/organization/financial-departments",
+      tag: deptTag,
+      resourceName: "financial department",
+      schemaRef: "FinancialDepartment",
+      example: deptExample,
+      createBodySchema: { type: "object", required: ["name", "nameAr", "phone", "password", "isOutsource"], properties: deptProps },
+      createExample: { name: "School Market", nameAr: "ماركت المدرسة", phone: "+201011112222", password: "secret12", isOutsource: false },
+      updateBodySchema: {
+        type: "object",
+        description: "Partial. password optional. isOutsource can change only while no payout is pending (409). wallet is read-only.",
+        properties: deptProps,
+      },
+      updateExample: { name: "Market" },
+    }),
+    "/api/organization/financial-departments/{id}/payouts": {
+      get: {
+        tags: [deptTag],
+        summary: "Payouts of a department (non-outsource only)",
+        description: "Contract v1.3 §6.1. Permission payouts view. 403 for an outsource department.",
+        parameters: [pathParam("id"), ...pageParams, payoutStatus],
+        responses: { ...okResponse(paginated("Payout", payoutExample)), ...errorResponses([400, 401, 403, 404]) },
+      },
+      post: {
+        tags: [deptTag],
+        summary: "Request a payout for a non-outsource department",
+        description:
+          "Contract v1.3 §6.1. Permission payouts create. 403 for an outsource department; 400 when amount > availableBalance. The amount moves to pendingPayout; requestedBy = organization.",
+        parameters: [pathParam("id"), idemHeader(false)],
+        requestBody: payoutBody,
+        responses: { ...createdResponse(envelope(ref("Payout"), payoutExample)), ...errorResponses([400, 401, 403, 404, 409, 422]) },
+      },
+    },
+    // ── Super admin (§5.4) ──
+    "/api/superadmin/payouts": {
+      get: {
+        tags: ["Super Admin / Payouts"],
+        summary: "List payouts",
+        parameters: [...pageParams, payoutStatus, queryParam("organizationId", { type: "string" }, "Filter by organization")],
+        responses: { ...okResponse(paginated("Payout", payoutExample)), ...errorResponses([400, 401, 403]) },
+      },
+    },
+    "/api/superadmin/payouts/{id}/approve": {
+      post: {
+        tags: ["Super Admin / Payouts"],
+        summary: "Approve a pending payout (the money leaves pendingPayout)",
+        parameters: [pathParam("id")],
+        responses: {
+          ...okResponse(envelope(ref("Payout"), { ...payoutExample, status: "approved", decidedAt: "2026-12-22T09:00:00Z" })),
+          ...errorResponses([401, 403, 404, 409]),
+        },
+      },
+    },
+    "/api/superadmin/payouts/{id}/reject": {
+      post: {
+        tags: ["Super Admin / Payouts"],
+        summary: "Reject a pending payout (the money returns to availableBalance)",
+        parameters: [pathParam("id")],
+        requestBody: jsonBody(
+          { type: "object", required: ["reason"], properties: { reason: { type: "string", minLength: 1, maxLength: 500 } } },
+          { reason: "Bank details missing" }
+        ),
+        responses: {
+          ...okResponse(
+            envelope(ref("Payout"), {
+              ...payoutExample,
+              status: "rejected",
+              decidedAt: "2026-12-22T09:00:00Z",
+              rejectReason: "Bank details missing",
+            })
+          ),
+          ...errorResponses([400, 401, 403, 404, 409]),
+        },
+      },
+    },
+    // ── Financial app (Part 8) ──
+    "/api/financial/login": {
+      post: {
+        tags: [ft("Auth")],
+        summary: "Financial department login",
+        security: [],
+        requestBody: jsonBody(
+          { type: "object", required: ["phone", "password"], properties: { phone: { type: "string" }, password: { type: "string" } } },
+          { phone: "+201011112222", password: "secret12" }
+        ),
+        responses: {
+          ...okResponse(
+            envelope(
+              { type: "object", required: ["token", "user"], properties: { token: { type: "string" }, user: ref("FinancialUser") } },
+              { token: "eyJ...", user: financialUserExample }
+            )
+          ),
+          ...errorResponses([400, 401, 403]),
+          "429": { description: "Too many login attempts" },
+        },
+      },
+    },
+    "/api/financial/logout": {
+      post: {
+        tags: [ft("Auth")],
+        summary: "Logout (revokes the token)",
+        responses: { ...okResponse(envelope({ type: "object" }, {})), ...errorResponses([401, 403]) },
+      },
+    },
+    "/api/financial/profile": {
+      get: {
+        tags: [ft("Profile")],
+        summary: "Department profile",
+        responses: { ...okResponse(envelope(ref("FinancialUser"), financialUserExample)), ...errorResponses([401, 403]) },
+      },
+      put: {
+        tags: [ft("Profile")],
+        summary: "Update the profile (isOutsource is not editable: 400)",
+        requestBody: jsonBody(
+          {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              name: { type: "string" },
+              nameAr: { type: "string" },
+              phone: { type: "string" },
+              password: { type: "string", minLength: 6 },
+              logo: fileOrNull,
+            },
+          },
+          { name: "Market" }
+        ),
+        responses: { ...okResponse(envelope(ref("FinancialUser"), financialUserExample)), ...errorResponses([400, 401, 403, 409]) },
+      },
+    },
+    "/api/financial/dashboard": {
+      get: {
+        tags: [ft("Dashboard")],
+        summary: "Sales and balances between two dates (both required)",
+        parameters: dateRange,
+        responses: {
+          ...okResponse(
+            envelope(
+              {
+                type: "object",
+                properties: {
+                  salesTotal: money(),
+                  ordersCount: { type: "integer" },
+                  availableBalance: money(),
+                  pendingPayout: money(),
+                  productsCount: { type: "integer" },
+                  categoriesCount: { type: "integer" },
+                },
+              },
+              { salesTotal: 320.75, ordersCount: 14, availableBalance: 1250.5, pendingPayout: 200, productsCount: 12, categoriesCount: 3 }
+            )
+          ),
+          ...errorResponses([400, 401, 403]),
+        },
+      },
+    },
+    ...buildCrudPaths({
+      basePath: "/api/financial/categories",
+      tag: ft("Categories"),
+      resourceName: "category",
+      schemaRef: "ProductCategory",
+      example: categoryExample,
+      createBodySchema: { type: "object", required: ["name", "nameAr"], properties: { name: { type: "string" }, nameAr: { type: "string" } } },
+      createExample: { name: "Drinks", nameAr: "مشروبات" },
+      updateBodySchema: { type: "object", properties: { name: { type: "string" }, nameAr: { type: "string" } } },
+      updateExample: { name: "Cold drinks" },
+    }),
+    ...buildCrudPaths({
+      basePath: "/api/financial/products",
+      tag: ft("Products"),
+      resourceName: "product",
+      schemaRef: "Product",
+      example: productExample,
+      createBodySchema: { type: "object", required: ["name", "nameAr", "categoryId", "isActive", "variations"], properties: productProps },
+      createExample: {
+        name: "Juice",
+        nameAr: "عصير",
+        categoryId: "c1",
+        isActive: true,
+        variations: [{ name: "Large", nameAr: "كبير", price: 12.5, isActive: true }],
+      },
+      updateBodySchema: { type: "object", description: "Partial. variations, when sent, is synced (see id).", properties: productProps },
+      updateExample: { isActive: false },
+      extraListParams: [
+        queryParam("categoryId", { type: "string" }, "Filter by category"),
+        queryParam("isActive", { type: "string", enum: ["true", "false"] }, "Filter by isActive"),
+      ],
+    }),
+    "/api/financial/pay": {
+      post: {
+        tags: [ft("Pay")],
+        summary: "Charge a student's bracelet (one transaction)",
+        description:
+          "Contract v1.3 §8.5. Check order: 400 body, 404 bracelet, 403 Pro plan required, 403 Purchase blocked, 400 inactive or foreign variation, 400 Insufficient balance. The wallet is decremented with a conditional update and is never overdrawn.",
+        parameters: [idemHeader(true)],
+        requestBody: jsonBody(
+          {
+            type: "object",
+            additionalProperties: false,
+            required: ["braceletNfcId", "items"],
+            properties: {
+              braceletNfcId: { type: "string", maxLength: 64 },
+              items: {
+                type: "array",
+                minItems: 1,
+                maxItems: 100,
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["productId", "variationId", "quantity"],
+                  properties: {
+                    productId: { type: "string" },
+                    variationId: { type: "string" },
+                    quantity: { type: "integer", minimum: 1, maximum: 1000 },
+                  },
+                },
+              },
+            },
+          },
+          { braceletNfcId: "04A2B3C4D5", items: [{ productId: "p1", variationId: "v1", quantity: 2 }] }
+        ),
+        responses: { ...createdResponse(envelope(ref("PayResult"), payExample)), ...errorResponses([400, 401, 403, 404, 409, 422]) },
+      },
+    },
+    "/api/financial/wallet": {
+      get: {
+        tags: [ft("Wallet")],
+        summary: "Department balances",
+        responses: {
+          ...okResponse(envelope(ref("DepartmentWallet"), { availableBalance: 1250.5, pendingPayout: 200 })),
+          ...errorResponses([401, 403]),
+        },
+      },
+    },
+    "/api/financial/wallet/transactions": {
+      get: {
+        tags: [ft("Wallet")],
+        summary: "Department ledger",
+        parameters: [...pageParams, ...optionalDateRange],
+        responses: {
+          ...okResponse(
+            paginated("DepartmentTransaction", { id: "dt1", type: "sale", amount: 25, referenceId: "pu1", createdAt: "2026-12-21T09:30:00Z" })
+          ),
+          ...errorResponses([400, 401, 403]),
+        },
+      },
+    },
+    "/api/financial/payouts": {
+      get: {
+        tags: [ft("Payouts")],
+        summary: "This department's payouts (outsource only)",
+        description: "403 \"The organization requests payouts for this department\" for a non-outsource department.",
+        parameters: [...pageParams, payoutStatus],
+        responses: { ...okResponse(paginated("Payout", { ...payoutExample, requestedBy: "department" })), ...errorResponses([400, 401, 403]) },
+      },
+      post: {
+        tags: [ft("Payouts")],
+        summary: "Request a payout (outsource only)",
+        description: "403 for a non-outsource department; 400 when amount > availableBalance.",
+        parameters: [idemHeader(false)],
+        requestBody: payoutBody,
+        responses: {
+          ...createdResponse(envelope(ref("Payout"), { ...payoutExample, requestedBy: "department" })),
+          ...errorResponses([400, 401, 403, 409, 422]),
+        },
+      },
+    },
+    "/api/financial/reports": {
+      get: {
+        tags: [ft("Reports")],
+        summary: "Sales by category and by product variation",
+        parameters: dateRange,
+        responses: {
+          ...okResponse(
+            envelope(
+              {
+                type: "object",
+                properties: {
+                  totalSales: money(),
+                  ordersCount: { type: "integer" },
+                  byCategory: { type: "array", items: { type: "object" } },
+                  byProduct: { type: "array", items: { type: "object" } },
+                },
+              },
+              {
+                totalSales: 25,
+                ordersCount: 1,
+                byCategory: [{ categoryId: "c1", name: "Drinks", nameAr: "مشروبات", quantity: 2, total: 25 }],
+                byProduct: [
+                  {
+                    productId: "p1",
+                    name: "Juice",
+                    nameAr: "عصير",
+                    variationId: "v1",
+                    variationName: "Large",
+                    variationNameAr: "كبير",
+                    quantity: 2,
+                    total: 25,
+                  },
+                ],
+              }
+            )
+          ),
+          ...errorResponses([400, 401, 403]),
+        },
+      },
+    },
+    // ── Parent (§9.2–§9.5), all behind the financial Pro gate (403 Pro plan required) ──
+    "/api/parents/wallet": {
+      get: {
+        tags: ["Parent App / Wallet"],
+        summary: "Wallet balance of a linked child",
+        parameters: [queryParam("studentId", { type: "string" }, "Linked child", true)],
+        responses: {
+          ...okResponse(
+            envelope(
+              { type: "object", properties: { studentId: { type: "string" }, studentName: { type: "string" }, walletBalance: money() } },
+              { studentId: "s1", studentName: "Ahmed", walletBalance: 75.25 }
+            )
+          ),
+          ...errorResponses([400, 401, 403, 404]),
+        },
+      },
+    },
+    "/api/parents/wallet/charge": {
+      post: {
+        tags: ["Parent App / Wallet"],
+        summary: "Charge a child's wallet with a completed payment",
+        description:
+          "paymentReference is a paid wallet payment (POST /api/parents/payments) with the same amount and student; it can never be reused (409). One transaction: claim → credit → ledger → audit.",
+        parameters: [idemHeader(false)],
+        requestBody: jsonBody(
+          {
+            type: "object",
+            additionalProperties: false,
+            required: ["studentId", "amount", "paymentReference"],
+            properties: {
+              studentId: { type: "string" },
+              amount: positiveMoney("> 0, at most 2 decimals"),
+              paymentReference: { type: "string", maxLength: 191 },
+            },
+          },
+          { studentId: "s1", amount: 100.25, paymentReference: "pay-uuid" }
+        ),
+        responses: {
+          ...createdResponse(
+            envelope(
+              {
+                type: "object",
+                properties: {
+                  transactionId: { type: "string" },
+                  studentId: { type: "string" },
+                  amount: money(),
+                  walletBalance: money(),
+                  createdAt: { type: "string", format: "date-time" },
+                },
+              },
+              { transactionId: "wt1", studentId: "s1", amount: 100.25, walletBalance: 175.5, createdAt: "2026-12-21T08:00:00Z" }
+            )
+          ),
+          ...errorResponses([400, 401, 403, 404, 409, 422]),
+        },
+      },
+    },
+    "/api/parents/wallet/transactions": {
+      get: {
+        tags: ["Parent App / Wallet"],
+        summary: "Wallet ledger of a linked child",
+        parameters: [queryParam("studentId", { type: "string" }, "Linked child", true), ...pageParams, ...optionalDateRange],
+        responses: {
+          ...okResponse(paginated("WalletTransaction", { id: "wt1", type: "charge", amount: 100.25, createdAt: "2026-12-21T08:00:00Z" })),
+          ...errorResponses([400, 401, 403, 404]),
+        },
+      },
+    },
+    "/api/parents/departments": {
+      get: {
+        tags: ["Parent App / Shop"],
+        summary: "Financial departments of the linked children's current organizations",
+        responses: {
+          ...okResponse(
+            envelope({ type: "array", items: { type: "object" } }, [
+              {
+                id: "fd1",
+                name: "School Market",
+                nameAr: "ماركت المدرسة",
+                logo: null,
+                organizationId: "o1",
+                organizationName: "Green School",
+                organizationNameAr: "مدرسة الخضراء",
+              },
+            ])
+          ),
+          ...errorResponses([401, 403]),
+        },
+      },
+    },
+    "/api/parents/departments/{id}/products": {
+      get: {
+        tags: ["Parent App / Shop"],
+        summary: "Active products with isBlocked for the child",
+        description: "404 if the department is not in the current organization of the child. Products without an active variation are hidden.",
+        parameters: [
+          pathParam("id"),
+          queryParam("studentId", { type: "string" }, "Linked child", true),
+          queryParam("categoryId", { type: "string" }, "Filter by category"),
+        ],
+        responses: {
+          ...okResponse(
+            envelope({ type: "array", items: { type: "object" } }, [
+              {
+                id: "p1",
+                name: "Juice",
+                nameAr: "عصير",
+                image: null,
+                categoryId: "c1",
+                categoryName: "Drinks",
+                categoryNameAr: "مشروبات",
+                isBlocked: false,
+                variations: [{ id: "v1", name: "Large", nameAr: "كبير", price: 12.5, isBlocked: false }],
+              },
+            ])
+          ),
+          ...errorResponses([400, 401, 403, 404]),
+        },
+      },
+    },
+    "/api/parents/departments/{id}/categories": {
+      get: {
+        tags: ["Parent App / Shop"],
+        summary: "Categories of a department",
+        description: "404 unless the department belongs to the current organization of at least one linked child.",
+        parameters: [pathParam("id")],
+        responses: {
+          ...okResponse(envelope({ type: "array", items: ref("ProductCategory") }, [categoryExample])),
+          ...errorResponses([401, 403, 404]),
+        },
+      },
+    },
+    "/api/parents/blocks": {
+      get: {
+        tags: ["Parent App / Shop"],
+        summary: "This parent's blocks for a child",
+        parameters: [queryParam("studentId", { type: "string" }, "Linked child", true)],
+        responses: {
+          ...okResponse(envelope({ type: "array", items: ref("PurchaseBlock") }, [blockExample])),
+          ...errorResponses([400, 401, 403, 404]),
+        },
+      },
+      post: {
+        tags: ["Parent App / Shop"],
+        summary: "Block a category or a product for a child",
+        description:
+          "Exactly one of categoryId / productId (the other null). 404 when the target is not in the child's organization; 409 when it is already blocked.",
+        requestBody: jsonBody(
+          {
+            type: "object",
+            additionalProperties: false,
+            required: ["studentId"],
+            properties: {
+              studentId: { type: "string" },
+              categoryId: { type: "string", nullable: true },
+              productId: { type: "string", nullable: true },
+            },
+          },
+          { studentId: "s1", categoryId: "c1", productId: null }
+        ),
+        responses: { ...createdResponse(envelope(ref("PurchaseBlock"), blockExample)), ...errorResponses([400, 401, 403, 404, 409]) },
+      },
+    },
+    "/api/parents/blocks/{id}": {
+      delete: {
+        tags: ["Parent App / Shop"],
+        summary: "Remove one of this parent's blocks",
+        parameters: [pathParam("id")],
+        responses: { ...okResponse(envelope({ type: "object" }, {})), ...errorResponses([401, 403, 404]) },
+      },
+    },
+    "/api/parents/purchases": {
+      get: {
+        tags: ["Parent App / Shop"],
+        summary: "Purchase history of a linked child",
+        parameters: [queryParam("studentId", { type: "string" }, "Linked child", true), ...pageParams, ...optionalDateRange],
+        responses: { ...okResponse(paginated("ParentPurchase", parentPurchaseExample)), ...errorResponses([400, 401, 403, 404]) },
+      },
+    },
+  });
+
+  // The financial app uses its own bearer scheme (login stays public).
+  for (const [p, item] of Object.entries(paths)) {
+    if (!p.startsWith("/api/financial") || p === "/api/financial/login") continue;
+    for (const op of Object.values(item as Record<string, JsonObject>)) op.security = securedFinancial;
+  }
+}
+
+
+// Contract v1.3 Phase 4: the HTTP actions that also send a trip:status socket event.
+{
+  const socketNote = (p: string, method: string, text: string) => {
+    const op = (paths[p] as Record<string, JsonObject>)[method]!;
+    op.description = `${op.description ? `${op.description as string} ` : ""}${text}`;
+  };
+  const status = (stop: string) =>
+    `On success the server also sends the Socket.IO event trip:status (${stop}) to the organization room and to parents with tracking (docs/SOCKET_EVENTS.md).`;
+  socketNote("/api/drivers/trip/start", "post", status("morning: stop 1 approaching; afternoon: null stop"));
+  socketNote("/api/drivers/trip/end", "post", status("null stop"));
+  socketNote("/api/drivers/trip/pickup-point/arrive", "post", status("that stop, arrived"));
+  socketNote("/api/drivers/trip/pickup-point/complete", "post", status("that stop, completed"));
+  socketNote("/api/drivers/trip/pickup-point/boarding", "post", status("that stop, arrived") + " Changed students also get student:attendance.");
+  socketNote("/api/drivers/trip/students/arrived-home", "post", status("null stop") + " Each student also gets student:attendance.");
+}
+
 // Contract v2 §2.8: DELETE removes the student from this organization only.
 {
   const studentItem = paths["/api/organization/students/{id}"] as Record<string, Record<string, unknown>>;
@@ -3338,7 +4907,8 @@ const openApiDoc: JsonObject = {
   info: {
     title: "Kidsero API",
     version: "2.0.0",
-    description: "Multi-tenant school-bus and trip management backend API.",
+    description:
+      "Multi-tenant school-bus and trip management backend API. Live tracking uses Socket.IO on the same host (path /socket.io, same access token in the handshake): driver location:update; server events trip:location, trip:status, student:attendance and transfer:request. Socket.IO is not described by OpenAPI; see docs/SOCKET_EVENTS.md.",
   },
   servers: [
     {
@@ -3355,6 +4925,8 @@ const openApiDoc: JsonObject = {
     { name: "Organization" },
     { name: "Driver App" },
     { name: "Parent App" },
+    { name: "Financial App", description: "Contract v1.3 Part 8: the financial department app (financialAuth)" },
+    { name: "Payments / Webhooks", description: "Public payment-provider callbacks (extension, not in contract v1.3)" },
   ],
   paths,
   components,
@@ -3424,7 +4996,7 @@ async function main() {
   const expressRoutes = collectExpressRoutes(stack);
 
   const openApiRoutes = new Set<string>();
-  const countsByPanel = { superadmin: 0, organization: 0, drivers: 0, parents: 0 };
+  const countsByPanel = { superadmin: 0, organization: 0, drivers: 0, parents: 0, financial: 0, payments: 0 };
 
   for (const [p, methodsObj] of Object.entries(paths)) {
     for (const m of Object.keys(methodsObj as Record<string, unknown>)) {
@@ -3434,6 +5006,8 @@ async function main() {
       else if (p.startsWith("/api/organization")) countsByPanel.organization++;
       else if (p.startsWith("/api/drivers")) countsByPanel.drivers++;
       else if (p.startsWith("/api/parents")) countsByPanel.parents++;
+      else if (p.startsWith("/api/financial")) countsByPanel.financial++;
+      else if (p.startsWith("/api/payments")) countsByPanel.payments++;
     }
   }
 

@@ -90,9 +90,26 @@ export const parentsRepository = {
     });
   },
 
+  /**
+   * DELETE /children/{studentId}. One transaction: lock the student row (the
+   * same lock as transfer create/accept, so two parents unlinking at once are
+   * serialized), delete the link, and when no linked parent is left cancel the
+   * student's pending transfer requests (nobody could accept them anymore).
+   */
   async unlinkChild(parentId: string, studentId: string): Promise<number> {
-    const res = await prisma.parentStudent.deleteMany({ where: { parentId, studentId } });
-    return res.count;
+    return prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM students WHERE id = ${studentId} FOR UPDATE`;
+      const res = await tx.parentStudent.deleteMany({ where: { parentId, studentId } });
+      if (res.count === 0) return 0;
+      const remaining = await tx.parentStudent.count({ where: { studentId } });
+      if (remaining === 0) {
+        await tx.studentTransferRequest.updateMany({
+          where: { studentId, status: "pending" },
+          data: { status: "canceled", decidedAt: new Date() },
+        });
+      }
+      return res.count;
+    });
   },
 
   async isLinked(parentId: string, studentId: string): Promise<boolean> {
@@ -164,6 +181,8 @@ export const parentsRepository = {
         id: true,
         date: true,
         status: true,
+        // Contract v1.3 §9.6: this child's mark on the run (at most one row).
+        attendances: { where: { studentId }, select: { status: true } },
         pickupPoints: {
           orderBy: { order: "asc" },
           select: {
@@ -241,6 +260,7 @@ export const parentsRepository = {
           studentId: true,
           runId: true,
           pickupPointId: true,
+          referenceId: true,
           createdAt: true,
           student: { select: { name: true } },
           trip: { select: { rideName: true, rideNameAr: true } },

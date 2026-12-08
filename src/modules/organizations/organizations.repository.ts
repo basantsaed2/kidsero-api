@@ -105,15 +105,19 @@ export const organizationsRepository = {
   },
 
   async isInUse(id: string): Promise<boolean> {
-    const [vehicles, drivers, students, trips, invoices, admins] = await Promise.all([
+    const [vehicles, drivers, students, trips, invoices, admins, departments] = await Promise.all([
       prisma.vehicle.count({ where: { organizationId: id } }),
       prisma.driver.count({ where: { organizationId: id } }),
       prisma.student.count({ where: { organizationId: id } }),
       prisma.trip.count({ where: { organizationId: id } }),
       prisma.invoice.count({ where: { organizationId: id } }),
       prisma.admin.count({ where: { organizationId: id } }),
+      // Contract v1.3 Phase 3: a department holds money and history.
+      prisma.financialDepartment.count({ where: { organizationId: id } }),
     ]);
-    return vehicles > 0 || drivers > 0 || students > 0 || trips > 0 || invoices > 0 || admins > 0;
+    return (
+      vehicles > 0 || drivers > 0 || students > 0 || trips > 0 || invoices > 0 || admins > 0 || departments > 0
+    );
   },
 
   delete(id: string) {

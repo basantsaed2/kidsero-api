@@ -1,5 +1,7 @@
 import { describe, it, afterEach } from "node:test";
+import { transfersService } from "../../../src/modules/transfers/transfers.service";
 import assert from "node:assert/strict";
+import { Prisma } from "@prisma/client";
 import { BadRequestError, ConflictError, NotFoundError } from "../../../src/core/errors/app-error";
 import { prisma } from "../../../src/prisma/client";
 import { studentIdentityRepository } from "../../../src/modules/students/student-identity.repository";
@@ -19,6 +21,8 @@ function studentRow(overrides: Record<string, unknown> = {}) {
     zoneId: "z1",
     parentNum: "+2012",
     studentImage: null,
+    braceletNfcId: null,
+    walletBalance: new Prisma.Decimal(0),
     createdAt: new Date(),
     updatedAt: new Date(),
     zone: { name: "Zone", nameAr: "منطقة" },
@@ -154,21 +158,37 @@ describe("Students as a platform-wide identity (contract v2 §2.8)", () => {
     assert.equal(placed, false);
   });
 
-  it("add-existing: 409 when the student is on an inProgress trip of the old organization", async () => {
+  it("add-existing (v1.3 §6.3): a student of another organization gets a transfer request and does not move", async () => {
     studentIdentityRepository.findAnyById = (async () => ({
       id: "s1",
       organizationId: "org-old",
     })) as unknown as typeof studentIdentityRepository.findAnyById;
     studentsRepository.findZoneInOrgCity = (async () => ({ id: "z9" })) as typeof studentsRepository.findZoneInOrgCity;
-    studentIdentityRepository.placeInOrganization = (async () => "inProgress") as typeof studentIdentityRepository.placeInOrganization;
-
-    await assert.rejects(
-      () => studentsService.addExisting(ORG, addInput),
-      (err: unknown) => err instanceof ConflictError && err.statusCode === 409
-    );
+    let placed = false;
+    studentIdentityRepository.placeInOrganization = (async () => {
+      placed = true;
+      return "ok";
+    }) as typeof studentIdentityRepository.placeInOrganization;
+    const origRequest = transfersService.requestTransfer;
+    let requestArgs: unknown = null;
+    transfersService.requestTransfer = (async (orgId: string, input: unknown) => {
+      requestArgs = { orgId, input };
+      return { id: "tr1", status: "pending" };
+    }) as unknown as typeof transfersService.requestTransfer;
+    try {
+      const out = await studentsService.addExisting(ORG, addInput);
+      assert.equal(out.kind, "transfer");
+      assert.equal(placed, false);
+      assert.deepEqual(requestArgs, {
+        orgId: ORG,
+        input: { studentId: "s1", expectedFromOrganizationId: "org-old", grade: addInput.grade, classroom: addInput.classroom, zoneId: addInput.zoneId },
+      });
+    } finally {
+      transfersService.requestTransfer = origRequest;
+    }
   });
 
-  it("add-existing: transfer runs in one transaction, keeps identity fields and cleans old trips", async () => {
+  it("move (used by an accepted transfer): one transaction, keeps identity fields, cleans old trips, cancels other pending requests", async () => {
     const calls: Array<{ op: string; args: unknown }> = [];
     const tx = {
       tripStudent: {
@@ -185,6 +205,12 @@ describe("Students as a platform-wide identity (contract v2 §2.8)", () => {
         updateMany: async (args: unknown) => {
           calls.push({ op: "student.updateMany", args });
           return { count: 1 };
+        },
+      },
+      studentTransferRequest: {
+        updateMany: async (args: unknown) => {
+          calls.push({ op: "studentTransferRequest.updateMany", args });
+          return { count: 0 };
         },
       },
     };
@@ -207,7 +233,7 @@ describe("Students as a platform-wide identity (contract v2 §2.8)", () => {
     assert.equal(txCount, 1);
     assert.deepEqual(
       calls.map((c) => c.op),
-      ["tripStudent.count", "tripStudent.deleteMany", "student.updateMany"]
+      ["tripStudent.count", "tripStudent.deleteMany", "student.updateMany", "studentTransferRequest.updateMany"]
     );
     assert.deepEqual(calls[0]!.args, {
       where: { studentId: "s1", trip: { organizationId: "org-old", runs: { some: { status: "inProgress" } } } },
@@ -225,7 +251,7 @@ describe("Students as a platform-wide identity (contract v2 §2.8)", () => {
     });
   });
 
-  it("add-existing: inProgress run in the old org aborts before touching anything", async () => {
+  it("move: inProgress run in the old org aborts before touching anything", async () => {
     const ops: string[] = [];
     prisma.$transaction = (async (fn: (t: unknown) => Promise<unknown>) =>
       fn({
@@ -275,7 +301,9 @@ describe("Students as a platform-wide identity (contract v2 §2.8)", () => {
         ? studentRow({ grade: "3", classroom: "B", zoneId: "z9" })
         : null) as unknown as typeof studentsRepository.findById;
 
-    const out = await studentsService.addExisting(ORG, addInput);
+    const result = await studentsService.addExisting(ORG, addInput);
+    assert.equal(result.kind, "added");
+    const out = result.data as Exclude<typeof result, { kind: "transfer" }>["data"];
     assert.equal(placeArgs?.previousOrganizationId, null);
     assert.equal(out.id, "s1");
     assert.equal(out.studentCode, "STU-0001");
@@ -291,24 +319,34 @@ describe("Students as a platform-wide identity (contract v2 §2.8)", () => {
     studentsRepository.findById = (async () => studentRow()) as unknown as typeof studentsRepository.findById;
     studentIdentityRepository.isOnActiveTrip = (async () => false) as typeof studentIdentityRepository.isOnActiveTrip;
     let updateArgs: unknown;
-    Object.defineProperty(prisma, "student", {
-      value: {
-        updateMany: async (args: unknown) => {
-          updateArgs = args;
-          return { count: 1 };
+    let cancelArgs: { where: unknown; data: { status: string } } | undefined;
+    prisma.$transaction = (async (fn: (t: unknown) => Promise<unknown>) =>
+      fn({
+        student: {
+          updateMany: async (args: unknown) => {
+            updateArgs = args;
+            return { count: 1 };
+          },
+          delete: async () => {
+            throw new Error("students must never be hard-deleted");
+          },
         },
-        delete: async () => {
-          throw new Error("students must never be hard-deleted");
+        studentTransferRequest: {
+          updateMany: async (args: { where: unknown; data: { status: string } }) => {
+            cancelArgs = args;
+            return { count: 1 };
+          },
         },
-      },
-      configurable: true,
-    });
+      })) as typeof prisma.$transaction;
 
     assert.deepEqual(await studentsService.remove(ORG, "s1"), {});
     assert.deepEqual(updateArgs, {
       where: { id: "s1", organizationId: ORG },
       data: { organizationId: null, grade: null, classroom: null, zoneId: null },
     });
+    // v1.3 decision: pending transfer requests of a student who leaves are canceled.
+    assert.deepEqual(cancelArgs?.where, { studentId: "s1", status: "pending" });
+    assert.equal(cancelArgs?.data.status, "canceled");
   });
 
   it("delete: 409 while the student is on an active trip of this organization", async () => {

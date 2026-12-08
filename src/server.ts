@@ -3,6 +3,10 @@ import app from "./app";
 import { env } from "./config/env";
 import { prisma } from "./prisma/client";
 import { authRepository } from "./modules/auth/auth.repository";
+import { cleanupExpiredIdempotencyKeys } from "./core/middlewares/idempotency.middleware";
+import { noopRealtimePublisher, setRealtimePublisher } from "./core/events/realtime-events";
+import { createRealtimeServer } from "./realtime/socket-server";
+import { expressClientIp } from "./realtime/client-ip";
 import {
   cleanupOldPushDeliveries,
   initPushDispatcher,
@@ -18,12 +22,24 @@ function runDailyCleanup() {
   cleanupOldPushDeliveries().catch(() => {
     console.error("Failed to clean up old push deliveries");
   });
+  cleanupExpiredIdempotencyKeys().catch(() => {
+    console.error("Failed to clean up expired idempotency keys");
+  });
 }
 
 const server = app.listen(env.PORT, () => {
   console.log(`Server running on port ${env.PORT} (${env.NODE_ENV})`);
   runDailyCleanup();
 });
+
+// Socket.IO live tracking (contract v1.3 §0.10) on the same HTTP server, path /socket.io.
+// Business code publishes through the realtime publisher; this is its transport.
+const realtime = createRealtimeServer(server, {
+  corsOrigins: env.corsOrigins,
+  // Same client IP as the HTTP rate limits (TRUST_PROXY).
+  getClientIp: expressClientIp(app),
+});
+setRealtimePublisher(realtime.publisher);
 
 const cleanupInterval = setInterval(runDailyCleanup, CLEANUP_INTERVAL_MS);
 cleanupInterval.unref();
@@ -55,7 +71,10 @@ async function shutdown(signal: string) {
   }, 10_000);
   forceTimer.unref();
 
-  server.close(async () => {
+  // Stop publishing, then close Socket.IO: it disconnects every socket and
+  // closes the HTTP server (no new connections; in-flight requests finish).
+  setRealtimePublisher(noopRealtimePublisher);
+  realtime.close().then(async () => {
     try {
       // Stop the push worker and wait for the in-flight batch.
       if (pushDispatcher) await pushDispatcher.stop();

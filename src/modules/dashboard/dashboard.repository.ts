@@ -13,11 +13,12 @@ export const dashboardRepository = {
     const createdAt = buildDateFilter(opts.startDate, opts.endDate);
     const where = createdAt ? { createdAt } : {};
 
-    const [organizationNum, vehicleNum, driverNum, userNum, cities] = await Promise.all([
+    const [organizationNum, vehicleNum, driverNum, userNum, parentsNum, cities] = await Promise.all([
       prisma.organization.count({ where }),
       prisma.vehicle.count({ where }),
       prisma.driver.count({ where }),
       prisma.student.count({ where }),
+      prisma.parent.count({ where }),
       prisma.city.findMany({
         select: {
           id: true,
@@ -38,6 +39,7 @@ export const dashboardRepository = {
       vehicleNum,
       driverNum,
       userNum,
+      parentsNum,
       cities,
     };
   },

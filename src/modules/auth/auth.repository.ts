@@ -44,6 +44,14 @@ export const authRepository = {
     return prisma.parent.findUnique({ where: { phone } });
   },
 
+  /** Financial department app login (contract v1.3 §8.1). */
+  findFinancialDepartmentByPhone(phone: string) {
+    return prisma.financialDepartment.findUnique({
+      where: { phone },
+      include: { organization: { select: { id: true, name: true, nameAr: true, status: true } } },
+    });
+  },
+
   revokeToken(jti: string, panel: TokenPanel, expiresAt: Date) {
     return prisma.revokedToken.upsert({
       where: { jti },

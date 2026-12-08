@@ -52,6 +52,9 @@ enum ParentAlertType {
   driverComing
   arrived
   stopUpdated
+  absent
+  arrivedHome
+  transferRequest
 }
 
 enum DriverType {
@@ -64,6 +67,7 @@ enum TokenPanel {
   organization
   driver
   parent
+  financial
 }
 
 /// Parent device platform (extension, not in contract v2).
@@ -85,4 +89,73 @@ enum PushDeliveryStatus {
   sent
   failed
   skipped
+}
+
+// ── Contract v1.3: parent plans and payments ────────────────────────────────
+
+/// Parent subscription status. Expiry is computed from endDate (never stored).
+enum SubscriptionStatus {
+  active
+  canceled
+}
+
+/// What a Paymob payment pays for (extension, not in contract v1.3).
+enum PaymentPurpose {
+  subscription
+  wallet
+}
+
+/// Paymob payment status (extension, not in contract v1.3).
+enum PaymentStatus {
+  pending
+  paid
+  failed
+  refunded
+}
+
+// ── Contract v1.3 Phase 2: attendance and transfers ─────────────────────────
+
+/// Attendance of one student on one trip run (contract v1.3 §0.10, Part 7).
+enum AttendanceStatus {
+  boarded
+  absent
+  toBeDropped
+  arrivedHome
+  notRiding
+}
+
+/// Student transfer request status (contract v1.3 §6.3).
+enum TransferStatus {
+  pending
+  accepted
+  rejected
+  canceled
+}
+
+// ── Contract v1.3 Phase 3: financial departments, wallets, payouts ─────────
+
+/// Payout request status (contract v1.3 §0.10).
+enum PayoutStatus {
+  pending
+  approved
+  rejected
+}
+
+/// Who sent a payout request (contract v1.3 §5.4).
+enum PayoutRequester {
+  organization
+  department
+}
+
+/// Student wallet ledger type (contract v1.3 §0.10).
+enum WalletTransactionType {
+  charge
+  purchase
+}
+
+/// Department ledger type (contract v1.3 §0.10).
+enum DepartmentTransactionType {
+  sale
+  payoutHold
+  payoutRejected
 }

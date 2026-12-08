@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { transfersService } from "../transfers/transfers.service";
 import {
   BadRequestError,
   ConflictError,
@@ -6,6 +7,7 @@ import {
 } from "../../core/errors/app-error";
 import { fileStorage, replaceFileOnUpdate } from "../../core/utils/file-storage";
 import { buildPaginatedResult, parsePagination } from "../../core/utils/pagination";
+import { moneyToNumber } from "../../core/utils/money";
 import { studentIdentityRepository } from "./student-identity.repository";
 import { studentsRepository } from "./students.repository";
 import {
@@ -29,6 +31,8 @@ function formatStudent(student: {
   studentCode: string;
   studentImage: string | null;
   zone: { name: string; nameAr: string } | null;
+  braceletNfcId: string | null;
+  walletBalance: Prisma.Decimal;
 }) {
   return {
     id: student.id,
@@ -41,7 +45,25 @@ function formatStudent(student: {
     parentNum: student.parentNum,
     studentCode: student.studentCode,
     studentImage: fileStorage.getPublicUrl(student.studentImage),
+    // Contract v1.3 §6.2 (walletBalance is read-only here).
+    braceletNfcId: student.braceletNfcId,
+    walletBalance: moneyToNumber(student.walletBalance),
   };
+}
+
+export const BRACELET_TAKEN_MESSAGE = "braceletNfcId already exists";
+const braceletConflict = () =>
+  new ConflictError(BRACELET_TAKEN_MESSAGE, [{ field: "braceletNfcId", message: BRACELET_TAKEN_MESSAGE }]);
+
+function isBraceletViolation(err: unknown): boolean {
+  if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== "P2002") return false;
+  return JSON.stringify(err.meta ?? {}).includes("bracelet");
+}
+
+async function assertBraceletFree(braceletNfcId: string | null | undefined, studentId?: string) {
+  if (!braceletNfcId) return;
+  const other = await studentsRepository.findByBracelet(braceletNfcId);
+  if (other && other.id !== studentId) throw braceletConflict();
 }
 
 export function formatStudentCode(seq: number): string {
@@ -92,6 +114,7 @@ export const studentsService = {
 
   async create(organizationId: string, input: CreateStudentInput) {
     await assertZoneInOrgCity(organizationId, input.zoneId);
+    await assertBraceletFree(input.braceletNfcId);
 
     const imagePath = input.studentImage
       ? await fileStorage.save("students", input.studentImage, "studentImage")
@@ -112,12 +135,17 @@ export const studentsService = {
           zoneId: input.zoneId,
           parentNum: input.parentNum,
           studentImage: imagePath,
+          braceletNfcId: input.braceletNfcId ?? null,
         });
 
         return formatStudent(created);
       } catch (err) {
         const isUniqueViolation =
           err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
+        if (isBraceletViolation(err)) {
+          if (imagePath) await fileStorage.delete(imagePath);
+          throw braceletConflict();
+        }
         if (isUniqueViolation && attempt < maxRetries - 1) {
           continue;
         }
@@ -141,6 +169,7 @@ export const studentsService = {
     if (input.zoneId !== undefined) {
       await assertZoneInOrgCity(organizationId, input.zoneId);
     }
+    await assertBraceletFree(input.braceletNfcId, id);
 
     const nextImage = await replaceFileOnUpdate(
       "students",
@@ -158,9 +187,15 @@ export const studentsService = {
     if (input.studentImage !== undefined && input.studentImage !== null) {
       updateData.studentImage = nextImage;
     }
+    if (input.braceletNfcId !== undefined) updateData.braceletNfcId = input.braceletNfcId;
 
-    const updated = await studentsRepository.update(organizationId, id, updateData);
-    return formatStudent(updated);
+    try {
+      const updated = await studentsRepository.update(organizationId, id, updateData);
+      return formatStudent(updated);
+    } catch (err) {
+      if (isBraceletViolation(err)) throw braceletConflict();
+      throw err;
+    }
   },
 
   /**
@@ -189,10 +224,18 @@ export const studentsService = {
   },
 
   /**
-   * POST /students/add-existing — places an existing student in this
-   * organization (replacing any previous placement). Identity is unchanged.
+   * POST /students/add-existing (contract v1.3 §6.3).
+   * - Student in no organization → placed here immediately (`kind: "added"`).
+   * - Student in another organization → a transfer request for the linked
+   *   parents (`kind: "transfer"`); the student moves only when a parent accepts.
    */
-  async addExisting(organizationId: string, input: AddExistingStudentInput) {
+  async addExisting(
+    organizationId: string,
+    input: AddExistingStudentInput
+  ): Promise<
+    | { kind: "added"; data: ReturnType<typeof formatStudent> }
+    | { kind: "transfer"; data: Awaited<ReturnType<typeof transfersService.requestTransfer>> }
+  > {
     const student = await studentIdentityRepository.findAnyById(input.studentId);
     if (!student) throw new NotFoundError("Student not found");
     if (student.organizationId === organizationId) {
@@ -200,6 +243,17 @@ export const studentsService = {
     }
 
     await assertZoneInOrgCity(organizationId, input.zoneId);
+
+    if (student.organizationId) {
+      const transfer = await transfersService.requestTransfer(organizationId, {
+        studentId: student.id,
+        expectedFromOrganizationId: student.organizationId,
+        grade: input.grade,
+        classroom: input.classroom,
+        zoneId: input.zoneId,
+      });
+      return { kind: "transfer", data: transfer };
+    }
 
     const result = await studentIdentityRepository.placeInOrganization({
       organizationId,
@@ -218,7 +272,7 @@ export const studentsService = {
       throw new ConflictError("Student was changed by another request, please retry");
     }
 
-    return studentsService.getById(organizationId, student.id);
+    return { kind: "added", data: await studentsService.getById(organizationId, student.id) };
   },
 
   /**

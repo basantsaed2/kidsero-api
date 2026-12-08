@@ -28,6 +28,11 @@ export const SUPERADMIN_PERMISSIONS: readonly PermissionDefinition[] = [
   { name: "roles", nameAr: "الأدوار", actions: PERMISSION_ACTIONS },
   { name: "admins", nameAr: "المشرفون", actions: PERMISSION_ACTIONS },
   { name: "zones", nameAr: "المناطق", actions: PERMISSION_ACTIONS },
+  // Contract v1.3 §5.2 / §5.3 (read-only parent list; parent plans CRUD).
+  { name: "parents", nameAr: "أولياء الأمور", actions: ["view"] },
+  { name: "parent_plans", nameAr: "باقات أولياء الأمور", actions: PERMISSION_ACTIONS },
+  // Contract v1.3 §5.4 (approve / reject = update).
+  { name: "payouts", nameAr: "طلبات السحب", actions: ["view", "update"] },
 ];
 
 export const ORGANIZATION_PERMISSIONS: readonly PermissionDefinition[] = [
@@ -43,4 +48,8 @@ export const ORGANIZATION_PERMISSIONS: readonly PermissionDefinition[] = [
   { name: "pickup_points", nameAr: "نقاط التجمع", actions: PERMISSION_ACTIONS },
   { name: "routes", nameAr: "الخطوط", actions: PERMISSION_ACTIONS },
   { name: "trips", nameAr: "الرحلات", actions: PERMISSION_ACTIONS },
+  { name: "student_transfers", nameAr: "طلبات نقل الطلاب", actions: ["view", "delete"] },
+  // Contract v1.3 §6.1.
+  { name: "financial_departments", nameAr: "الأقسام المالية", actions: PERMISSION_ACTIONS },
+  { name: "payouts", nameAr: "طلبات السحب", actions: ["view", "create"] },
 ];

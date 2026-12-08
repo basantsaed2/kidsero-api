@@ -1,5 +1,8 @@
 import bcrypt from "bcryptjs";
-import { ConflictError, NotFoundError } from "../../core/errors/app-error";
+import { BadRequestError, ConflictError, NotFoundError } from "../../core/errors/app-error";
+import { publishRealtime } from "../../core/events/realtime-events";
+import { publishTripStatus } from "../realtime/trip-realtime.service";
+import { buildAttendanceEvents } from "../attendance/attendance.service";
 import { fileStorage, replaceFileOnUpdate } from "../../core/utils/file-storage";
 import { buildPaginatedResult, parsePagination } from "../../core/utils/pagination";
 import { enumerateDateRange, getTodayDate } from "../trips/trip-dates";
@@ -195,9 +198,27 @@ export const driverAppService = {
     };
   },
 
-  async startTrip(organizationId: string, userId: string, runId: string) {
+  async startTrip(
+    organizationId: string,
+    userId: string,
+    runId: string,
+    studentIds?: readonly string[]
+  ) {
     const run = await driverAppRepository.findRunBasicForUser(organizationId, userId, runId);
     if (!run) throw new NotFoundError("Trip not found");
+
+    // Contract v1.3 §7.1 / §7.2: the start list belongs to afternoon trips only.
+    const rideType = run.trip?.rideType;
+    if (rideType === "morning" && studentIds !== undefined) {
+      throw new BadRequestError("studentIds must not be sent on a morning trip", [
+        { field: "studentIds", message: "studentIds must not be sent on a morning trip" },
+      ]);
+    }
+    if (rideType === "afternoon" && studentIds === undefined) {
+      throw new BadRequestError("studentIds is required on an afternoon trip", [
+        { field: "studentIds", message: "studentIds is required on an afternoon trip" },
+      ]);
+    }
 
     if (run.status !== "notStarted") {
       throw new ConflictError("Trip cannot be started from its current status");
@@ -209,19 +230,37 @@ export const driverAppService = {
     }
 
     const now = new Date();
-    const { started, currentPickupPointId } = await driverAppRepository.startRunTransaction(
-      organizationId,
-      userId,
-      runId,
-      now
-    );
+    const { started, currentPickupPointId, attendance } =
+      await driverAppRepository.startRunTransaction(
+        organizationId,
+        userId,
+        runId,
+        now,
+        rideType === "afternoon" ? studentIds : undefined
+      );
 
     if (!started) {
       throw new ConflictError("Trip cannot be started from its current status");
     }
 
-    // Push delivery runs after the commit and can never fail the start.
+    // Push delivery and realtime events run after the commit and can never fail the start.
     kickPushDispatch();
+    if (attendance) {
+      publishRealtime(
+        buildAttendanceEvents(
+          { id: runId, tripId: run.tripId, organizationId, rideType: "afternoon" },
+          attendance
+        )
+      );
+    }
+    // Decision "trip:status on start/end": a morning start is about stop 1
+    // (approaching); an afternoon start is not about one stop.
+    publishTripStatus(
+      runId,
+      rideType === "morning" && currentPickupPointId
+        ? { pickupPointId: currentPickupPointId, pickupPointStatus: "approaching" }
+        : null
+    );
 
     return {
       id: runId,
@@ -250,6 +289,8 @@ export const driverAppService = {
     if (updatedCount === 0) {
       throw new ConflictError("Only an inProgress trip can be ended");
     }
+
+    publishTripStatus(runId, null);
 
     return {
       id: runId,

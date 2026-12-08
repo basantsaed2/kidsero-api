@@ -20,6 +20,8 @@ import { trackingRepository } from "./tracking.repository";
 import { prisma } from "../../prisma/client";
 import { createParentNotifications } from "../../services/notifications/parent-notifications";
 import { kickPushDispatch } from "../../services/notifications/push-dispatcher";
+import { BOARDING_REQUIRED_MESSAGE } from "../attendance/attendance.service";
+import { publishTripStatus } from "../realtime/trip-realtime.service";
 
 export const trackingService = {
   /**
@@ -129,8 +131,9 @@ export const trackingService = {
       });
     });
 
-    // Push delivery runs after the commit and can never fail this check-in.
+    // Push delivery and realtime run after the commit and can never fail this check-in.
     kickPushDispatch();
+    publishTripStatus(runId, { pickupPointId, pickupPointStatus: "arrived" });
 
     return {
       tripId: runId,
@@ -164,9 +167,15 @@ export const trackingService = {
       throw new ConflictError("This pickup point is not the current arrived stop");
     }
 
+    // Contract v1.3 §7.1: a morning stop needs its boarding list before complete.
+    const isMorning = run.trip?.rideType === "morning";
+    if (isMorning && !arrived.boardingSavedAt) {
+      throw new ConflictError(BOARDING_REQUIRED_MESSAGE);
+    }
+
     const now = new Date();
     const { nextStop, alertId } = await prisma.$transaction(async (tx) => {
-      const count = await trackingRepository.completeStop(tx, runId, pickupPointId, now);
+      const count = await trackingRepository.completeStop(tx, runId, pickupPointId, now, isMorning);
       if (count === 0) {
         throw new ConflictError("This pickup point is not the current arrived stop");
       }
@@ -199,8 +208,9 @@ export const trackingService = {
       return { nextStop: next, alertId: createdAlertId };
     });
 
-    // Push delivery runs after the commit and can never fail this check-in.
+    // Push delivery and realtime run after the commit and can never fail this check-in.
     kickPushDispatch();
+    publishTripStatus(runId, { pickupPointId, pickupPointStatus: "completed" });
 
     return {
       tripId: runId,

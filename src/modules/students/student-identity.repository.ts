@@ -120,7 +120,28 @@ export const studentIdentityRepository = {
     classroom: string;
     zoneId: string;
   }): Promise<"ok" | "inProgress" | "conflict"> {
-    return prisma.$transaction(async (tx) => {
+    return prisma.$transaction((tx) => studentIdentityRepository.moveStudentInTx(tx, params));
+  },
+
+  /**
+   * The placement move of `placeInOrganization`, inside a caller's transaction
+   * (also used when a parent accepts a transfer request, v1.3 §6.3).
+   * Every other pending transfer request of the student becomes canceled.
+   */
+  async moveStudentInTx(
+    tx: Prisma.TransactionClient,
+    params: {
+      organizationId: string;
+      studentId: string;
+      previousOrganizationId: string | null;
+      grade: string;
+      classroom: string;
+      zoneId: string;
+      /** Transfer request being accepted: not canceled. */
+      keepTransferId?: string;
+    }
+  ): Promise<"ok" | "inProgress" | "conflict"> {
+    {
       const prev = params.previousOrganizationId;
 
       if (prev) {
@@ -147,8 +168,29 @@ export const studentIdentityRepository = {
           zoneId: params.zoneId,
         },
       });
-      return updated.count === 1 ? ("ok" as const) : ("conflict" as const);
-    });
+      if (updated.count !== 1) return "conflict" as const;
+
+      // v1.3 decision: a pending transfer becomes canceled when the student moves.
+      await tx.studentTransferRequest.updateMany({
+        where: {
+          studentId: params.studentId,
+          status: "pending",
+          ...(params.keepTransferId ? { id: { not: params.keepTransferId } } : {}),
+        },
+        data: { status: "canceled", decidedAt: new Date() },
+      });
+      return "ok" as const;
+    }
+  },
+
+  /** Locks the student row (SELECT … FOR UPDATE) and returns its organization. */
+  async lockStudent(
+    tx: Prisma.TransactionClient,
+    studentId: string
+  ): Promise<{ id: string; organizationId: string | null } | null> {
+    const rows = await tx.$queryRaw<Array<{ id: string; organizationId: string | null }>>`
+      SELECT id, organization_id AS organizationId FROM students WHERE id = ${studentId} FOR UPDATE`;
+    return rows[0] ?? null;
   },
 
   /**
@@ -157,11 +199,20 @@ export const studentIdentityRepository = {
    * keeps this from ever touching a student of another organization.
    */
   async removeFromOrganization(organizationId: string, studentId: string): Promise<number> {
-    const res = await prisma.student.updateMany({
-      where: { id: studentId, organizationId },
-      data: { organizationId: null, grade: null, classroom: null, zoneId: null },
+    return prisma.$transaction(async (tx) => {
+      const res = await tx.student.updateMany({
+        where: { id: studentId, organizationId },
+        data: { organizationId: null, grade: null, classroom: null, zoneId: null },
+      });
+      if (res.count > 0) {
+        // v1.3 decision: a pending transfer becomes canceled when the student leaves.
+        await tx.studentTransferRequest.updateMany({
+          where: { studentId, status: "pending" },
+          data: { status: "canceled", decidedAt: new Date() },
+        });
+      }
+      return res.count;
     });
-    return res.count;
   },
 };
 

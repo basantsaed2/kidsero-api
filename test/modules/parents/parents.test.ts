@@ -465,6 +465,7 @@ describe("Parent app service", () => {
           pickupPointName: "Gate 5",
           pickupPointNameAr: "البوابة 5",
           order: 2,
+          referenceId: null,
           createdAt: "2026-12-01T05:22:00.000Z",
         },
       ],
@@ -537,10 +538,12 @@ describe("Parent home trip shape (contract v2 §4.6)", () => {
       "date",
       "startTime",
       "status",
+      "attendanceStatus",
       "studentPickupPointId",
       "currentPickupPointId",
       "pickupPoints",
     ]);
+    assert.equal(out.attendanceStatus, null);
     assert.equal(out.currentPickupPointId, "p2");
     assert.deepEqual(out.pickupPoints[0], {
       id: "p1",

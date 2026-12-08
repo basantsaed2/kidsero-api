@@ -16,6 +16,7 @@ export const dashboardService = {
         vehicleNum: stats.vehicleNum,
         driverNum: stats.driverNum,
         userNum: stats.userNum,
+        parentsNum: stats.parentsNum,
         cities: stats.cities.map((c) => ({
           cityId: c.id,
           cityName: c.name,

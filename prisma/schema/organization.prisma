@@ -24,16 +24,19 @@ model Organization {
   createdAt      DateTime         @default(now()) @map("created_at")
   updatedAt      DateTime         @updatedAt @map("updated_at")
 
-  roles        Role[]
-  admins       Admin[]
-  vehicles     Vehicle[]
-  drivers      Driver[]
-  students     Student[]
-  pickupPoints PickupPoint[]
-  routes       Route[]
-  trips        Trip[]
-  tripRuns     TripRun[]
-  invoices     Invoice[]
+  roles                Role[]
+  admins               Admin[]
+  vehicles             Vehicle[]
+  drivers              Driver[]
+  students             Student[]
+  transfersFrom        StudentTransferRequest[] @relation("TransferFrom")
+  transfersTo          StudentTransferRequest[] @relation("TransferTo")
+  pickupPoints         PickupPoint[]
+  routes               Route[]
+  trips                Trip[]
+  tripRuns             TripRun[]
+  invoices             Invoice[]
+  financialDepartments FinancialDepartment[]
 
   @@index([cityId])
   @@index([countryId])
@@ -80,6 +83,7 @@ model Admin {
   role           Role          @relation(fields: [roleId], references: [id], onDelete: Restrict)
   createdAt      DateTime      @default(now()) @map("created_at")
   updatedAt      DateTime      @updatedAt @map("updated_at")
+  decidedPayouts Payout[]
 
   @@index([organizationId])
   @@index([roleId])

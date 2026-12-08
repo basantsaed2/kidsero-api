@@ -11,6 +11,9 @@ import vehicleTypeRoutes from "./vehicle-type.routes";
 import planRoutes from "./plan.routes";
 import settingsRoutes from "./settings.routes";
 import zoneRoutes from "./zone.routes";
+import parentRoutes from "./parent.routes";
+import parentPlanRoutes from "./parent-plan.routes";
+import payoutRoutes from "./payout.routes";
 
 const router = Router();
 
@@ -26,5 +29,8 @@ router.use("/vehicle/type", vehicleTypeRoutes);
 router.use("/plan", planRoutes);
 router.use("/settings", settingsRoutes);
 router.use("/zones", zoneRoutes);
+router.use("/parents", parentRoutes);
+router.use("/parent-plans", parentPlanRoutes);
+router.use("/payouts", payoutRoutes);
 
 export default router;

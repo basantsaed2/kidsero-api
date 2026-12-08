@@ -12,7 +12,8 @@
     "db:seed": "prisma db seed",
     "docs:openapi": "tsx scripts/generate-openapi.ts",
     "e2e": "tsx scripts/e2e-flow.ts",
-    "fcm:test": "tsx scripts/fcm-test.ts"
+    "fcm:test": "tsx scripts/fcm-test.ts",
+    "reconcile": "tsx scripts/reconcile.ts"
   },
   "keywords": [],
   "author": "",
@@ -29,6 +30,7 @@
     "firebase-admin": "14.5.1",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
+    "socket.io": "4.8.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -38,6 +40,7 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^26.6.11",
     "prisma": "7.10.1",
+    "socket.io-client": "4.8.4",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }

@@ -12,6 +12,9 @@
  * one row at a time, so two concurrent runs (or two servers) never send the
  * same row twice. While `sending`, nextAttemptAt holds the lease end
  * (claim time + 2 minutes); a row still `sending` after its lease is requeued.
+ * Outcomes are written only while the row still holds THIS run's lease
+ * (status sending AND nextAttemptAt = leaseEnd), so a run that outlived its
+ * lease can never overwrite the outcome of the run that re-claimed the row.
  *
  * Terminal states: sent, skipped, and failed with nextAttemptAt = NEVER
  * (9999-12-31). A retryable failure is `failed` with a future nextAttemptAt.
@@ -51,7 +54,7 @@ export const PERMANENT_ERROR_CODES = new Set<string>([
 
 export type PushDb = Pick<
   Prisma.TransactionClient,
-  "parentPushDelivery" | "parentDevice" | "tripStudent"
+  "parentPushDelivery" | "parentDevice" | "tripStudent" | "studentTransferRequest"
 >;
 
 export interface PushLogger {
@@ -218,6 +221,7 @@ export class PushDispatcher {
             runId: true,
             tripId: true,
             pickupPointId: true,
+            referenceId: true,
             createdAt: true,
             student: { select: { name: true } },
             pickupPoint: { select: { pickupPointName: true, pickupPointNameAr: true } },
@@ -230,21 +234,48 @@ export class PushDispatcher {
       select: { token: true, language: true },
     });
     const languageOf = new Map(devices.map((d) => [d.token, d.language]));
-    const childStops = await this.db.tripStudent.findMany({
-      where: {
-        OR: rows.map((r) => ({ tripId: r.notification.tripId, studentId: r.notification.studentId })),
-      },
-      select: {
-        tripId: true,
-        studentId: true,
-        pickupPoint: { select: { pickupPointName: true, pickupPointNameAr: true } },
-      },
-    });
+    const tripPairs = rows.flatMap((r) =>
+      r.notification.tripId
+        ? [{ tripId: r.notification.tripId, studentId: r.notification.studentId }]
+        : []
+    );
+    const childStops =
+      tripPairs.length > 0
+        ? await this.db.tripStudent.findMany({
+            where: { OR: tripPairs },
+            select: {
+              tripId: true,
+              studentId: true,
+              pickupPoint: { select: { pickupPointName: true, pickupPointNameAr: true } },
+            },
+          })
+        : [];
     const childStopOf = new Map(childStops.map((s) => [`${s.tripId}:${s.studentId}`, s.pickupPoint]));
+
+    // Transfer requests (v1.3 §9.8): the requesting organization's name.
+    const transferIds = [
+      ...new Set(
+        rows.flatMap((r) =>
+          r.notification.alertType === "transferRequest" && r.notification.referenceId
+            ? [r.notification.referenceId]
+            : []
+        )
+      ),
+    ];
+    const transfers =
+      transferIds.length > 0
+        ? await this.db.studentTransferRequest.findMany({
+            where: { id: { in: transferIds } },
+            select: { id: true, toOrganization: { select: { name: true, nameAr: true } } },
+          })
+        : [];
+    const orgOf = new Map(transfers.map((t) => [t.id, t.toOrganization]));
 
     const messages: Message[] = rows.map((r) => {
       const n = r.notification;
-      const childStop = childStopOf.get(`${n.tripId}:${n.studentId}`) ?? n.pickupPoint;
+      const childStop =
+        (n.tripId ? childStopOf.get(`${n.tripId}:${n.studentId}`) : null) ?? n.pickupPoint;
+      const org = n.referenceId ? orgOf.get(n.referenceId) : undefined;
       return buildPushMessage({
         token: r.token,
         language: languageOf.get(r.token),
@@ -254,9 +285,12 @@ export class PushDispatcher {
         studentName: n.student.name,
         tripId: n.runId,
         pickupPointId: n.pickupPointId,
+        referenceId: n.referenceId,
         createdAt: n.createdAt,
-        childStopName: childStop.pickupPointName,
-        childStopNameAr: childStop.pickupPointNameAr,
+        childStopName: childStop?.pickupPointName ?? null,
+        childStopNameAr: childStop?.pickupPointNameAr ?? null,
+        organizationName: org?.name ?? null,
+        organizationNameAr: org?.nameAr ?? null,
       });
     });
 
@@ -277,7 +311,10 @@ export class PushDispatcher {
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i]!;
       const result = results[i] ?? { success: false, errorCode: "missing-result" };
-      const where = { id: row.id, status: "sending" as const };
+      // Fenced by this run's lease: if the lease expired and another run (or
+      // server) re-claimed the row, its nextAttemptAt is a newer lease end and
+      // this late outcome changes nothing.
+      const where = { id: row.id, status: "sending" as const, nextAttemptAt: leaseEnd };
 
       if (result.success) {
         if (this.dryRun) {

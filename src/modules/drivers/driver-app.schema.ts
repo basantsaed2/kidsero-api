@@ -22,14 +22,51 @@ export const driverHistoryQuerySchema = z.object({
   endDate: z.string().regex(isoDateRegex, "endDate must be YYYY-MM-DD").optional(),
 });
 
-export const driverTripActionSchema = z.object({
-  tripId: z.string().trim().min(1, "tripId is required"),
-});
+// ── Driver actions: one strict schema each (contract v1.3 decision) ─────────
 
-export const driverPickupPointActionSchema = z.object({
-  tripId: z.string().trim().min(1, "tripId is required"),
-  pickupPointId: z.string().trim().min(1, "pickupPointId is required"),
-});
+const tripIdField = z.string().trim().min(1, "tripId is required");
+const pickupPointIdField = z.string().trim().min(1, "pickupPointId is required");
+
+/** A list of distinct student ids (may be empty unless `min` says otherwise). */
+function studentIdList(min = 0) {
+  return z
+    .array(z.string().trim().min(1, "studentIds must contain ids"))
+    .min(min, `studentIds must contain at least ${min} id`)
+    .max(500)
+    .refine((ids) => new Set(ids).size === ids.length, "studentIds must not contain duplicates");
+}
+
+/** POST /trip/start: studentIds only on afternoon trips (checked in the service). */
+export const driverStartTripSchema = z
+  .object({ tripId: tripIdField, studentIds: studentIdList().optional() })
+  .strict();
+
+/** POST /trip/end */
+export const driverEndTripSchema = z.object({ tripId: tripIdField }).strict();
+
+/** POST /trip/pickup-point/arrive */
+export const driverArriveSchema = z
+  .object({ tripId: tripIdField, pickupPointId: pickupPointIdField })
+  .strict();
+
+/** POST /trip/pickup-point/complete */
+export const driverCompleteSchema = z
+  .object({ tripId: tripIdField, pickupPointId: pickupPointIdField })
+  .strict();
+
+/** POST /trip/pickup-point/boarding (§7.1): the list may be empty. */
+export const driverBoardingSchema = z
+  .object({ tripId: tripIdField, pickupPointId: pickupPointIdField, studentIds: studentIdList() })
+  .strict();
+
+/** POST /trip/students/arrived-home (§7.2) */
+export const driverArrivedHomeSchema = z
+  .object({ tripId: tripIdField, studentIds: studentIdList(1) })
+  .strict();
+
+/** Kept for existing imports: the end/arrive shapes. */
+export const driverTripActionSchema = driverEndTripSchema;
+export const driverPickupPointActionSchema = driverArriveSchema;
 
 export const tripAlertsQuerySchema = z.object({
   pickupPointId: z.string().trim().min(1).optional(),
@@ -37,4 +74,7 @@ export const tripAlertsQuerySchema = z.object({
 
 export type UpdateDriverProfileInput = z.infer<typeof updateDriverProfileSchema>;
 export type DriverTripActionInput = z.infer<typeof driverTripActionSchema>;
+export type DriverStartTripInput = z.infer<typeof driverStartTripSchema>;
+export type DriverBoardingInput = z.infer<typeof driverBoardingSchema>;
+export type DriverArrivedHomeInput = z.infer<typeof driverArrivedHomeSchema>;
 export type DriverPickupPointActionInput = z.infer<typeof driverPickupPointActionSchema>;

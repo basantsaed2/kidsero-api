@@ -10,6 +10,8 @@ import superadminRoutes from "./panels/superadmin/superadmin.routes";
 import organizationRoutes from "./panels/organization/organization.routes";
 import driverRoutes from "./panels/driver/driver.routes";
 import parentRoutes from "./panels/parent/parent.routes";
+import financialRoutes from "./panels/financial/financial.routes";
+import paymentWebhookRoutes from "./webhooks/payments.routes";
 
 const app = express();
 
@@ -29,6 +31,10 @@ app.use(
     origin: env.corsOrigins.length === 0 ? true : env.corsOrigins,
   })
 );
+
+// Payment-provider callbacks: own small body limit and rate limit, no auth
+// (HMAC-signed), mounted before the general JSON parser and /api limiter.
+app.use("/api/payments", paymentWebhookRoutes);
 
 app.use(express.json({ limit: "25mb" }));
 
@@ -61,6 +67,7 @@ app.use("/api/superadmin", superadminRoutes);
 app.use("/api/organization", organizationRoutes);
 app.use("/api/drivers", driverRoutes);
 app.use("/api/parents", parentRoutes);
+app.use("/api/financial", financialRoutes);
 
 app.use((_req, _res, next) => {
   next(new NotFoundError("Endpoint not found"));

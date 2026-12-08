@@ -3,6 +3,7 @@ import { UnauthorizedError } from "../../../core/errors/app-error";
 import { sendSuccess } from "../../../core/utils/response";
 import { driverAppService } from "../../../modules/drivers/driver-app.service";
 import { trackingService } from "../../../modules/tracking/tracking.service";
+import { attendanceService } from "../../../modules/attendance/attendance.service";
 
 function getDriverContext(req: Request): { userId: string; organizationId: string } {
   if (!req.user?.id || !req.user.organizationId) {
@@ -43,7 +44,12 @@ export const driverTripController = {
   async start(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { userId, organizationId } = getDriverContext(req);
-      const data = await driverAppService.startTrip(organizationId, userId, req.body.tripId);
+      const data = await driverAppService.startTrip(
+        organizationId,
+        userId,
+        req.body.tripId,
+        req.body.studentIds
+      );
       sendSuccess(res, data);
     } catch (err) {
       next(err);
@@ -123,6 +129,37 @@ export const driverTripController = {
         userId,
         req.body.tripId,
         req.body.pickupPointId
+      );
+      sendSuccess(res, data);
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async boarding(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { userId, organizationId } = getDriverContext(req);
+      const data = await attendanceService.saveBoarding(
+        organizationId,
+        userId,
+        req.body.tripId,
+        req.body.pickupPointId,
+        req.body.studentIds
+      );
+      sendSuccess(res, data);
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async arrivedHome(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { userId, organizationId } = getDriverContext(req);
+      const data = await attendanceService.markArrivedHome(
+        organizationId,
+        userId,
+        req.body.tripId,
+        req.body.studentIds
       );
       sendSuccess(res, data);
     } catch (err) {

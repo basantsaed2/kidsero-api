@@ -3,23 +3,34 @@
 /// organizationId, grade, classroom and zoneId are the placement in the
 /// current organization and are null while the student is in no organization.
 model Student {
-  id                  String               @id @default(uuid())
-  organizationId      String?              @map("organization_id")
-  organization        Organization?        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  studentCode         String               @unique @map("student_code")
+  id                  String                   @id @default(uuid())
+  organizationId      String?                  @map("organization_id")
+  /// SetNull (v1.3 Phase 3): a student holding a wallet is never deleted by an organization delete.
+  organization        Organization?            @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  studentCode         String                   @unique @map("student_code")
   name                String
   grade               String?
   classroom           String?
-  zoneId              String?              @map("zone_id")
-  zone                Zone?                @relation(fields: [zoneId], references: [id], onDelete: Restrict)
-  parentNum           String               @map("parent_num")
-  studentImage        String?              @map("student_image")
-  createdAt           DateTime             @default(now()) @map("created_at")
-  updatedAt           DateTime             @updatedAt @map("updated_at")
+  zoneId              String?                  @map("zone_id")
+  zone                Zone?                    @relation(fields: [zoneId], references: [id], onDelete: Restrict)
+  parentNum           String                   @map("parent_num")
+  studentImage        String?                  @map("student_image")
+  /// Contract v1.3 §6.2: NFC id of the bracelet, unique platform-wide, set by the organization.
+  braceletNfcId       String?                  @unique @map("bracelet_nfc_id") @db.VarChar(64)
+  /// Contract v1.3 §6.2: changed only by a parent charge or a department sale.
+  walletBalance       Decimal                  @default(0) @map("wallet_balance") @db.Decimal(12, 2)
+  createdAt           DateTime                 @default(now()) @map("created_at")
+  updatedAt           DateTime                 @updatedAt @map("updated_at")
   tripStudents        TripStudent[]
   alertStudents       TripAlertStudent[]
   parentLinks         ParentStudent[]
   parentNotifications ParentNotification[]
+  payments            Payment[]
+  attendances         TripAttendance[]
+  transferRequests    StudentTransferRequest[]
+  purchases           Purchase[]
+  walletTransactions  WalletTransaction[]
+  purchaseBlocks      PurchaseBlock[]
 
   @@index([organizationId])
   @@index([zoneId])
@@ -46,6 +57,7 @@ model PickupPoint {
   runPickupPoints     TripRunPickupPoint[]
   alerts              TripAlert[]
   parentNotifications ParentNotification[]
+  attendances         TripAttendance[]
 
   @@index([organizationId])
   @@index([zoneId])

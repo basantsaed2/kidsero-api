@@ -177,3 +177,73 @@ async function createPushDeliveries(
   const res = await tx.parentPushDelivery.createMany({ data: deliveries });
   return res.count;
 }
+
+// ── Contract v1.3 §9.8: absent, arrivedHome, transferRequest ────────────────
+
+/** One notification per linked parent of `studentId`. */
+export interface StudentNotificationInput {
+  studentId: string;
+  alertType: Extract<ParentAlertType, "absent" | "arrivedHome" | "transferRequest">;
+  /** trip_run id; null for a transfer. */
+  runId: string | null;
+  /** trip id; null for a transfer. */
+  tripId: string | null;
+  /** The child's stop; null for a transfer or a child without a stop. */
+  pickupPointId: string | null;
+  /** Transfer request id for transferRequest, else null. */
+  referenceId: string | null;
+}
+
+/**
+ * Linked parent ids per student. With `organizationId`, only students that are
+ * currently in that organization are returned (trip notifications follow the
+ * child's current organization, contract v2 §4.7).
+ */
+export async function findLinkedParents(
+  tx: Prisma.TransactionClient,
+  studentIds: readonly string[],
+  organizationId?: string
+): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (studentIds.length === 0) return out;
+  const links = await tx.parentStudent.findMany({
+    where: {
+      studentId: { in: [...new Set(studentIds)] },
+      ...(organizationId ? { student: { organizationId } } : {}),
+    },
+    select: { studentId: true, parentId: true },
+    orderBy: { createdAt: "asc" },
+  });
+  for (const l of links) out.set(l.studentId, [...(out.get(l.studentId) ?? []), l.parentId]);
+  return out;
+}
+
+/**
+ * Creates the notifications (+ push outbox rows) inside `tx`, one per linked
+ * parent in `parentsByStudent`. Returns the number of notification rows.
+ */
+export async function createStudentNotifications(
+  tx: Prisma.TransactionClient,
+  items: readonly StudentNotificationInput[],
+  parentsByStudent: Map<string, string[]>
+): Promise<number> {
+  const rows: Array<Prisma.ParentNotificationCreateManyInput & { id: string }> = [];
+  for (const item of items) {
+    for (const parentId of parentsByStudent.get(item.studentId) ?? []) {
+      rows.push({
+        id: randomUUID(),
+        parentId,
+        studentId: item.studentId,
+        runId: item.runId,
+        tripId: item.tripId,
+        pickupPointId: item.pickupPointId,
+        referenceId: item.referenceId,
+        alertType: item.alertType,
+      });
+    }
+  }
+  if (rows.length === 0) return 0;
+  const res = await tx.parentNotification.createMany({ data: rows });
+  await createPushDeliveries(tx, rows);
+  return res.count;
+}

@@ -79,18 +79,19 @@ model Settings {
 }
 
 model Zone {
-  id                   String        @id @default(uuid())
+  id                   String                   @id @default(uuid())
   name                 String
-  nameAr               String        @map("name_ar")
-  cityId               String        @map("city_id")
-  city                 City          @relation(fields: [cityId], references: [id], onDelete: Restrict)
-  zoneType             ZoneType      @map("zone_type")
-  centerOfCoverageArea Json?         @map("center_of_coverage_area")
-  coverageAreaRadius   Int?          @map("coverage_area_radius")
+  nameAr               String                   @map("name_ar")
+  cityId               String                   @map("city_id")
+  city                 City                     @relation(fields: [cityId], references: [id], onDelete: Restrict)
+  zoneType             ZoneType                 @map("zone_type")
+  centerOfCoverageArea Json?                    @map("center_of_coverage_area")
+  coverageAreaRadius   Int?                     @map("coverage_area_radius")
   points               Json?
-  createdAt            DateTime      @default(now()) @map("created_at")
-  updatedAt            DateTime      @updatedAt @map("updated_at")
+  createdAt            DateTime                 @default(now()) @map("created_at")
+  updatedAt            DateTime                 @updatedAt @map("updated_at")
   students             Student[]
+  transferRequests     StudentTransferRequest[]
   pickupPoints         PickupPoint[]
 
   @@index([cityId])

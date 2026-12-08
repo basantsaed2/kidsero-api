@@ -48,7 +48,9 @@ type Where = Record<string, unknown>;
 function matches(row: Record<string, unknown>, where: Where): boolean {
   for (const [key, cond] of Object.entries(where)) {
     const value = row[key] as never;
-    if (cond !== null && typeof cond === "object" && !(cond instanceof Date)) {
+    if (cond instanceof Date) {
+      if (!(value as unknown instanceof Date) || (value as Date).getTime() !== cond.getTime()) return false;
+    } else if (cond !== null && typeof cond === "object") {
       const c = cond as { in?: unknown[]; lte?: Date; lt?: number | Date };
       if (c.in && !c.in.includes(value)) return false;
       if (c.lte !== undefined && !(value <= (c.lte as never))) return false;
@@ -541,6 +543,40 @@ describe("Push dispatcher", () => {
     assert.equal(db2.deliveries[0]!.status, "sending");
   });
 
+  it("a run that outlived its lease cannot overwrite the outcome of the run that re-claimed the row", async () => {
+    const db = createFakePushDb({
+      deliveries: [delivery("d1", "n1", "tokA")],
+      devices: [{ token: "tokA", language: "ar", parentId: "par-A" }],
+    });
+    db.notifications.set("n1", makeNotification("n1", "arrived"));
+
+    // Run A claims at NOW and hangs in sendEach, then reports a transient failure.
+    let releaseA!: () => void;
+    const gate = new Promise<void>((r) => (releaseA = r));
+    const slowClient: PushMessagingClient = {
+      async sendEach(messages: Message[]) {
+        await gate;
+        return messages.map(() => ({ success: false, errorCode: "messaging/internal-error" }));
+      },
+    };
+    const runA = dispatcherFor(db, slowClient).runOnce();
+    while (db.deliveries[0]!.status !== "sending") await tick();
+
+    // Run B (another server) starts 3 minutes later: the lease expired, it re-claims and sends.
+    const later = new Date(NOW.getTime() + 3 * 60_000);
+    const fast = new FakeMessaging();
+    const b = await dispatcherFor(db, fast, () => later).runOnce();
+    assert.equal(b.sent, 1);
+    assert.equal(db.deliveries[0]!.status, "sent");
+
+    releaseA();
+    const a = await runA;
+    assert.equal(a.claimed, 1);
+    assert.equal(db.deliveries[0]!.status, "sent", "the late failure of run A changes nothing");
+    assert.equal(db.deliveries[0]!.attempts, 0);
+    assert.equal(fast.sent.length, 1);
+  });
+
   it("cleanup deletes deliveries older than 30 days", async () => {
     const db = createFakePushDb({
       deliveries: [
@@ -584,6 +620,7 @@ describe("Push payload", () => {
       studentId: "s1",
       tripId: "run-1",
       pickupPointId: "p2",
+      referenceId: "",
       createdAt: "2026-12-01T05:22:00.000Z",
     });
     for (const v of Object.values(m.data)) assert.equal(typeof v, "string");

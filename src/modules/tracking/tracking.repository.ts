@@ -144,7 +144,7 @@ export const trackingRepository = {
   findArrivedStop(runId: string) {
     return prisma.tripRunPickupPoint.findFirst({
       where: { runId, status: "arrived" },
-      select: { id: true, pickupPointId: true, order: true },
+      select: { id: true, pickupPointId: true, order: true, boardingSavedAt: true },
     });
   },
 
@@ -174,10 +174,18 @@ export const trackingRepository = {
     tx: Prisma.TransactionClient,
     runId: string,
     pickupPointId: string,
-    completedAt: Date
+    completedAt: Date,
+    /** Morning trips (§7.1): the boarding list of this stop must be saved. */
+    requireBoarding = false
   ): Promise<number> {
     const res = await tx.tripRunPickupPoint.updateMany({
-      where: { runId, pickupPointId, status: "arrived", run: { status: "inProgress" } },
+      where: {
+        runId,
+        pickupPointId,
+        status: "arrived",
+        run: { status: "inProgress" },
+        ...(requireBoarding ? { boardingSavedAt: { not: null } } : {}),
+      },
       data: { status: "completed", completedAt },
     });
     return res.count;
@@ -368,7 +376,13 @@ export const trackingRepository = {
         organizationId,
         OR: [{ driverId: userId }, { coordinatorId: userId }],
       },
-      select: { id: true, status: true, tripId: true, organizationId: true },
+      select: {
+        id: true,
+        status: true,
+        tripId: true,
+        organizationId: true,
+        trip: { select: { rideType: true } },
+      },
     });
   },
 

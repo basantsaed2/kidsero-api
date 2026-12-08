@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { AttendanceOutcome, applyAfternoonStartList } from "../attendance/attendance.service";
 import { Prisma } from "@prisma/client";
 import { ConflictError } from "../../core/errors/app-error";
 import { prisma, forTenant } from "../../prisma/client";
@@ -195,7 +196,7 @@ export const driverAppRepository = {
         id: runId,
         OR: [{ driverId: userId }, { coordinatorId: userId }],
       },
-      select: { id: true, status: true },
+      select: { id: true, status: true, tripId: true, trip: { select: { rideType: true } } },
     });
   },
 
@@ -213,8 +214,15 @@ export const driverAppRepository = {
     organizationId: string,
     userId: string,
     runId: string,
-    now: Date
-  ): Promise<{ started: boolean; currentPickupPointId: string | null }> {
+    now: Date,
+    /** Afternoon trips (§7.2): the students taken home. Undefined on morning trips. */
+    afternoonStudentIds?: readonly string[]
+  ): Promise<{
+    started: boolean;
+    currentPickupPointId: string | null;
+    attendance?: AttendanceOutcome | null;
+    tripId?: string | null;
+  }> {
     return prisma.$transaction(async (tx) => {
       const updated = await tx.tripRun.updateMany({
         where: {
@@ -229,7 +237,7 @@ export const driverAppRepository = {
         },
       });
       if (updated.count === 0) {
-        return { started: false, currentPickupPointId: null };
+        return { started: false, currentPickupPointId: null, attendance: null, tripId: null };
       }
 
       const run = await tx.tripRun.findUniqueOrThrow({
@@ -254,9 +262,19 @@ export const driverAppRepository = {
         },
       });
 
+      // Contract v1.3 §7.2: toBeDropped / notRiding marks (+ absent notifications).
+      const attendance = afternoonStudentIds
+        ? await applyAfternoonStartList(
+            tx,
+            { id: runId, tripId: run.tripId, organizationId },
+            afternoonStudentIds,
+            now
+          )
+        : null;
+
       const stops = run.trip.route.routePickupPoints;
       if (stops.length === 0) {
-        return { started: true, currentPickupPointId: null };
+        return { started: true, currentPickupPointId: null, attendance, tripId: run.tripId };
       }
 
       await tx.tripRunPickupPoint.createMany({
@@ -297,7 +315,7 @@ export const driverAppRepository = {
         event: { kind: "start", firstStop: { pickupPointId: firstStopId, order: stops[0]!.order } },
       });
 
-      return { started: true, currentPickupPointId: firstStopId };
+      return { started: true, currentPickupPointId: firstStopId, attendance, tripId: run.tripId };
     });
   },
 

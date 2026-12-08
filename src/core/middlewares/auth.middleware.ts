@@ -5,7 +5,7 @@ import { prisma } from "../../prisma/client";
 import { UnauthorizedError } from "../errors/app-error";
 import { PermissionAction } from "../../config/constants";
 
-export type PanelType = "superadmin" | "organization" | "driver" | "parent";
+export type PanelType = "superadmin" | "organization" | "driver" | "parent" | "financial";
 
 export interface JwtPayload {
   sub: string;
@@ -56,33 +56,83 @@ export async function authenticate(
       throw new UnauthorizedError("Missing or invalid authorization token");
     }
 
-    let decoded: JwtPayload;
-    try {
-      decoded = jwt.verify(token, env.JWT_SECRET, { algorithms: ["HS256"] }) as JwtPayload;
-    } catch {
-      throw new UnauthorizedError("Invalid or expired token");
-    }
+    req.user = await verifyAccessToken(token);
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
 
-    if (!decoded.sub || !decoded.panel || !decoded.jti) {
-      throw new UnauthorizedError("Invalid token payload");
-    }
+/**
+ * Verifies an access token with the rules every entry point shares (HTTP and
+ * the Socket.IO handshake): HS256 signature and expiry, revoked jti, the
+ * account still exists, and its organization is still active. Throws
+ * UnauthorizedError otherwise.
+ */
+export async function verifyAccessToken(token: string): Promise<AuthenticatedUser> {
+  let decoded: JwtPayload;
+  try {
+    decoded = jwt.verify(token, env.JWT_SECRET, { algorithms: ["HS256"] }) as JwtPayload;
+  } catch {
+    throw new UnauthorizedError("Invalid or expired token");
+  }
 
-    const revoked = await prisma.revokedToken.findUnique({
-      where: { jti: decoded.jti },
-      select: { id: true },
+  if (!decoded.sub || !decoded.panel || !decoded.jti) {
+    throw new UnauthorizedError("Invalid token payload");
+  }
+
+  const revoked = await prisma.revokedToken.findUnique({
+    where: { jti: decoded.jti },
+    select: { id: true },
+  });
+  if (revoked) {
+    throw new UnauthorizedError("Token has been invalidated");
+  }
+
+  let isFullAccess = false;
+  let permissions: UserPermission[] = [];
+  let organizationId: string | null = decoded.organizationId ?? null;
+
+  if (decoded.panel === "superadmin") {
+    const admin = await prisma.admin.findFirst({
+      where: { id: decoded.sub, organizationId: null },
+      include: {
+        role: {
+          include: { permissions: true },
+        },
+      },
     });
-    if (revoked) {
-      throw new UnauthorizedError("Token has been invalidated");
+    if (!admin) {
+      throw new UnauthorizedError("Account no longer exists");
+    }
+    permissions = admin.role.permissions.map((p) => ({
+      name: p.resource,
+      actions: Array.isArray(p.actions) ? (p.actions as PermissionAction[]) : [],
+    }));
+    // Super admin with empty role permissions (or root Super Admin role) has full access per section 0.8
+    isFullAccess = permissions.length === 0;
+  } else if (decoded.panel === "organization") {
+    if (!organizationId) {
+      throw new UnauthorizedError("Organization context missing in token");
     }
 
-    let isFullAccess = false;
-    let permissions: UserPermission[] = [];
-    let organizationId: string | null = decoded.organizationId ?? null;
-
-    if (decoded.panel === "superadmin") {
+    if (decoded.sub === organizationId) {
+      const org = await prisma.organization.findUnique({
+        where: { id: organizationId },
+        select: { id: true, status: true },
+      });
+      if (!org) {
+        throw new UnauthorizedError("Organization no longer exists");
+      }
+      if (org.status !== "active") {
+        throw new UnauthorizedError("Organization account is inactive");
+      }
+      isFullAccess = true;
+    } else {
       const admin = await prisma.admin.findFirst({
-        where: { id: decoded.sub, organizationId: null },
+        where: { id: decoded.sub, organizationId },
         include: {
+          organization: { select: { status: true } },
           role: {
             include: { permissions: true },
           },
@@ -91,92 +141,65 @@ export async function authenticate(
       if (!admin) {
         throw new UnauthorizedError("Account no longer exists");
       }
+      if (admin.organization?.status !== "active") {
+        throw new UnauthorizedError("Organization account is inactive");
+      }
       permissions = admin.role.permissions.map((p) => ({
         name: p.resource,
         actions: Array.isArray(p.actions) ? (p.actions as PermissionAction[]) : [],
       }));
-      // Super admin with empty role permissions (or root Super Admin role) has full access per section 0.8
-      isFullAccess = permissions.length === 0;
-    } else if (decoded.panel === "organization") {
-      if (!organizationId) {
-        throw new UnauthorizedError("Organization context missing in token");
-      }
-
-      if (decoded.sub === organizationId) {
-        const org = await prisma.organization.findUnique({
-          where: { id: organizationId },
-          select: { id: true, status: true },
-        });
-        if (!org) {
-          throw new UnauthorizedError("Organization no longer exists");
-        }
-        if (org.status !== "active") {
-          throw new UnauthorizedError("Organization account is inactive");
-        }
-        isFullAccess = true;
-      } else {
-        const admin = await prisma.admin.findFirst({
-          where: { id: decoded.sub, organizationId },
-          include: {
-            organization: { select: { status: true } },
-            role: {
-              include: { permissions: true },
-            },
-          },
-        });
-        if (!admin) {
-          throw new UnauthorizedError("Account no longer exists");
-        }
-        if (admin.organization?.status !== "active") {
-          throw new UnauthorizedError("Organization account is inactive");
-        }
-        permissions = admin.role.permissions.map((p) => ({
-          name: p.resource,
-          actions: Array.isArray(p.actions) ? (p.actions as PermissionAction[]) : [],
-        }));
-      }
-    } else if (decoded.panel === "driver") {
-      const driver = await prisma.driver.findUnique({
-        where: { id: decoded.sub },
-        select: {
-          id: true,
-          organizationId: true,
-          organization: { select: { status: true } },
-        },
-      });
-      if (!driver) {
-        throw new UnauthorizedError("Driver account no longer exists");
-      }
-      if (driver.organization.status !== "active") {
-        throw new UnauthorizedError("Organization account is inactive");
-      }
-      organizationId = driver.organizationId;
-    } else if (decoded.panel === "parent") {
-      // Parents are platform-wide accounts: no organization context.
-      const parent = await prisma.parent.findUnique({
-        where: { id: decoded.sub },
-        select: { id: true },
-      });
-      if (!parent) {
-        throw new UnauthorizedError("Parent account no longer exists");
-      }
-      organizationId = null;
-    } else {
-      throw new UnauthorizedError("Invalid token payload");
     }
-
-    req.user = {
-      id: decoded.sub,
-      panel: decoded.panel,
-      organizationId,
-      jti: decoded.jti,
-      exp: decoded.exp,
-      isFullAccess,
-      permissions,
-    };
-
-    next();
-  } catch (err) {
-    next(err);
+  } else if (decoded.panel === "driver") {
+    const driver = await prisma.driver.findUnique({
+      where: { id: decoded.sub },
+      select: {
+        id: true,
+        organizationId: true,
+        organization: { select: { status: true } },
+      },
+    });
+    if (!driver) {
+      throw new UnauthorizedError("Driver account no longer exists");
+    }
+    if (driver.organization.status !== "active") {
+      throw new UnauthorizedError("Organization account is inactive");
+    }
+    organizationId = driver.organizationId;
+  } else if (decoded.panel === "parent") {
+    // Parents are platform-wide accounts: no organization context.
+    const parent = await prisma.parent.findUnique({
+      where: { id: decoded.sub },
+      select: { id: true },
+    });
+    if (!parent) {
+      throw new UnauthorizedError("Parent account no longer exists");
+    }
+    organizationId = null;
+  } else if (decoded.panel === "financial") {
+    // Financial department app (contract v1.3 Part 8): the department belongs
+    // to one organization, which must still be active.
+    const department = await prisma.financialDepartment.findUnique({
+      where: { id: decoded.sub },
+      select: { id: true, organizationId: true, organization: { select: { status: true } } },
+    });
+    if (!department) {
+      throw new UnauthorizedError("Financial department account no longer exists");
+    }
+    if (department.organization.status !== "active") {
+      throw new UnauthorizedError("Organization account is inactive");
+    }
+    organizationId = department.organizationId;
+  } else {
+    throw new UnauthorizedError("Invalid token payload");
   }
+
+  return {
+    id: decoded.sub,
+    panel: decoded.panel,
+    organizationId,
+    jti: decoded.jti,
+    exp: decoded.exp,
+    isFullAccess,
+    permissions,
+  };
 }

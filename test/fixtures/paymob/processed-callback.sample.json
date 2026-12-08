@@ -1,0 +1,49 @@
+{
+  "_source": "Paymob docs, HMAC Transaction Callback sample (https://developers.paymob.com/paymob-docs/developers/webhook-callbacks-and-hmac/hmac/hmac-transaction-callback, read 2026-12-08). Values copied from the official sample; unrelated nested objects (merchant contact, shipping, gateway data, payment_key_claims) are omitted. The docs do not publish the HMAC secret used for their sample hmac, so tests sign this object with a test secret and check the documented concatenated string exactly.",
+  "_documentedConcatenatedString": "1000002024-06-13T11:33:44.592345EGPfalsefalse1920364654097558truefalsefalsefalsetruefalse217503754302852false2346MasterCardcardtrue",
+  "_documentedSampleHmac": "fa8ac0b7f3852e60c50e7fdd4ea5ef0bda96030c19dea1d55df8c76d6c08ab1877774662cbb04981dc84839ad4da560bcc8cb53b8973548657f7e8f8d2e79930",
+  "type": "TRANSACTION",
+  "obj": {
+    "id": 192036465,
+    "pending": false,
+    "amount_cents": 100000,
+    "success": true,
+    "is_auth": false,
+    "is_capture": false,
+    "is_standalone_payment": true,
+    "is_voided": false,
+    "is_refunded": false,
+    "is_3d_secure": true,
+    "integration_id": 4097558,
+    "profile_id": 164295,
+    "has_parent_transaction": false,
+    "order": {
+      "id": 217503754,
+      "created_at": "2024-06-13T11:32:09.628623",
+      "amount_cents": 100000,
+      "currency": "EGP",
+      "merchant_order_id": null,
+      "paid_amount_cents": 100000
+    },
+    "created_at": "2024-06-13T11:33:44.592345",
+    "currency": "EGP",
+    "source_data": {
+      "pan": "2346",
+      "type": "card",
+      "tenure": null,
+      "sub_type": "MasterCard"
+    },
+    "api_source": "IFRAME",
+    "is_void": false,
+    "is_refund": false,
+    "error_occured": false,
+    "is_live": false,
+    "refunded_amount_cents": null,
+    "is_captured": false,
+    "captured_amount": null,
+    "owner": 302852,
+    "parent_transaction": null
+  },
+  "issuer_bank": null,
+  "transaction_processed_callback_responses": ""
+}

@@ -1,16 +1,21 @@
 // ── Parent mobile app (contract v2 Part 4) ──────────────────────────────────
 
 model Parent {
-  id            String               @id @default(uuid())
-  name          String
-  phone         String               @unique
-  password      String
-  image         String?
-  createdAt     DateTime             @default(now()) @map("created_at")
-  updatedAt     DateTime             @updatedAt @map("updated_at")
-  children      ParentStudent[]
-  notifications ParentNotification[]
-  devices       ParentDevice[]
+  id               String                   @id @default(uuid())
+  name             String
+  phone            String                   @unique
+  password         String
+  image            String?
+  createdAt        DateTime                 @default(now()) @map("created_at")
+  updatedAt        DateTime                 @updatedAt @map("updated_at")
+  children         ParentStudent[]
+  notifications    ParentNotification[]
+  devices          ParentDevice[]
+  subscriptions    ParentSubscription[]
+  payments         Payment[]
+  decidedTransfers StudentTransferRequest[]
+  walletCharges    WalletTransaction[]
+  purchaseBlocks   PurchaseBlock[]
 
   @@map("parents")
 }
@@ -30,27 +35,34 @@ model ParentStudent {
   @@map("parent_students")
 }
 
-/// Stored parent notification (driverComing | arrived | stopUpdated).
-/// Created inside the trip start / arrive / complete transactions. Nothing is
-/// pushed; the parent app reads them through GET /api/parents/notifications.
+/// Stored parent notification (contract v2 §4.7 + v1.3 §9.8).
+/// Trip types (driverComing | arrived | stopUpdated | absent | arrivedHome) are
+/// created inside the trip transactions; transferRequest inside the transfer
+/// creation. runId / tripId are null for a transfer; pickupPointId is null for a
+/// transfer and for attendance of a child without a stop. referenceId is the
+/// transfer request id for transferRequest, else null.
 model ParentNotification {
   id            String               @id @default(uuid())
   parentId      String               @map("parent_id")
   parent        Parent               @relation(fields: [parentId], references: [id], onDelete: Cascade)
   studentId     String               @map("student_id")
   student       Student              @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  runId         String               @map("run_id")
-  run           TripRun              @relation(fields: [runId], references: [id], onDelete: Cascade)
-  tripId        String               @map("trip_id")
-  trip          Trip                 @relation(fields: [tripId], references: [id], onDelete: Cascade)
-  pickupPointId String               @map("pickup_point_id")
-  pickupPoint   PickupPoint          @relation(fields: [pickupPointId], references: [id], onDelete: Restrict)
+  runId         String?              @map("run_id")
+  run           TripRun?             @relation(fields: [runId], references: [id], onDelete: Cascade)
+  tripId        String?              @map("trip_id")
+  trip          Trip?                @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  pickupPointId String?              @map("pickup_point_id")
+  pickupPoint   PickupPoint?         @relation(fields: [pickupPointId], references: [id], onDelete: Restrict)
+  referenceId   String?              @map("reference_id") @db.VarChar(36)
   alertType     ParentAlertType      @map("alert_type")
   createdAt     DateTime             @default(now()) @map("created_at")
   deliveries    ParentPushDelivery[]
 
   @@index([parentId, createdAt])
   @@index([studentId])
+  @@index([runId])
+  @@index([tripId])
+  @@index([pickupPointId])
   @@map("parent_notifications")
 }
 

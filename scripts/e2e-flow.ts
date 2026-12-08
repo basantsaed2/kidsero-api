@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { io as ioClient, Socket as ClientSocket } from "socket.io-client";
 
 const BASE_URL = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 const SUPERADMIN_EMAIL = process.env.SEED_SUPERADMIN_EMAIL ?? "admin@kidsero.com";
@@ -28,16 +29,18 @@ function getTodayInTz(): string {
 
 type ApiResponse<T = unknown> = {
   status: number;
+  headers?: Headers;
   body: { message?: string; data?: T; errors?: Array<{ field: string; message: string }> };
 };
 
 async function request<T = unknown>(
   method: string,
   path: string,
-  opts: { token?: string; body?: unknown } = {}
+  opts: { token?: string; body?: unknown; headers?: Record<string, string> } = {}
 ): Promise<ApiResponse<T>> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
+    ...(opts.headers ?? {}),
   };
   if (opts.token) {
     headers["Authorization"] = `Bearer ${opts.token}`;
@@ -57,7 +60,7 @@ async function request<T = unknown>(
     parsed = { message: text };
   }
 
-  return { status: res.status, body: parsed };
+  return { status: res.status, headers: res.headers, body: parsed };
 }
 
 let passed = 0;
@@ -470,6 +473,37 @@ async function main() {
       })
   );
 
+  await checkNegative(
+    "3.4b Morning complete before the boarding list -> 409 (v1.3 §7.1)",
+    409,
+    () =>
+      request("POST", "/api/drivers/trip/pickup-point/complete", {
+        token: drvToken,
+        body: { tripId: runId, pickupPointId: pp1.id },
+      })
+  );
+  await checkNegative(
+    "3.4c Boarding with a student of another stop -> 400",
+    400,
+    () =>
+      request("POST", "/api/drivers/trip/pickup-point/boarding", {
+        token: drvToken,
+        body: { tripId: runId, pickupPointId: pp1.id, studentIds: [student2.id] },
+      })
+  );
+  await check<{ boarded: Array<{ id: string }>; absent: Array<{ id: string }> }>(
+    "3.4d Boarding list for stop 1 (student 1 boarded)",
+    200,
+    () =>
+      request("POST", "/api/drivers/trip/pickup-point/boarding", {
+        token: drvToken,
+        body: { tripId: runId, pickupPointId: pp1.id, studentIds: [student1.id] },
+      }),
+    (d) => {
+      if (d.boarded.map((b) => b.id).join() !== student1.id || d.absent.length !== 0) throw new Error(JSON.stringify(d));
+    }
+  );
+
   await check(
     "3.5 Driver complete stop 1",
     200,
@@ -488,6 +522,19 @@ async function main() {
         token: drvToken,
         body: { tripId: runId, pickupPointId: pp2.id },
       })
+  );
+
+  await check<{ boarded: Array<{ id: string }>; absent: Array<{ id: string }> }>(
+    "3.6b Boarding list for stop 2 (empty: student 2 absent)",
+    200,
+    () =>
+      request("POST", "/api/drivers/trip/pickup-point/boarding", {
+        token: drvToken,
+        body: { tripId: runId, pickupPointId: pp2.id, studentIds: [] },
+      }),
+    (d) => {
+      if (d.boarded.length !== 0 || d.absent.map((a) => a.id).join() !== student2.id) throw new Error(JSON.stringify(d));
+    }
   );
 
   await check(
@@ -701,10 +748,20 @@ async function main() {
   );
   const run2Id = trips2[0]!.id;
 
-  await check(
-    "5.0g Start trip 2",
-    200,
+  await checkNegative(
+    "5.0g1 Afternoon start without studentIds -> 400 (v1.3 §7.2)",
+    400,
     () => request("POST", "/api/drivers/trip/start", { token: drvToken, body: { tripId: run2Id } })
+  );
+  await checkNegative(
+    "5.0g2 Afternoon start with a student who is not on the trip -> 400",
+    400,
+    () => request("POST", "/api/drivers/trip/start", { token: drvToken, body: { tripId: run2Id, studentIds: [student2.id] } })
+  );
+  await check(
+    "5.0g Start trip 2 (afternoon) with student 1 on the bus",
+    200,
+    () => request("POST", "/api/drivers/trip/start", { token: drvToken, body: { tripId: run2Id, studentIds: [student1.id] } })
   );
 
   await checkNegative(
@@ -733,7 +790,7 @@ async function main() {
     () =>
       request("POST", "/api/drivers/trip/start", {
         token: drvToken,
-        body: { tripId: run2Id },
+        body: { tripId: run2Id, studentIds: [student1.id] },
       })
   );
 
@@ -854,8 +911,9 @@ async function main() {
 
   // ── 6. Contract v2: global students ───────────────────────────────────────
   // NOTE: the shared login rate limiter allows 10 attempts / 15 min per IP.
-  // This flow uses exactly 10 (5 logins above + 4 parent signups + 1 parent
-  // login below), so run it at most once per 15 minutes.
+  // This flow uses exactly 10 (5 logins above + 3 parent signups + 1 parent
+  // login below + 1 financial login in section 9), so run it at most once
+  // per 15 minutes.
   type StudentRes = {
     id: string;
     studentCode: string;
@@ -979,14 +1037,14 @@ async function main() {
     })
   );
 
-  await checkNegative("6.9 add-existing: student on an inProgress trip of the old org -> 409", 409, () =>
+  await checkNegative("6.9 add-existing: student of another org with no linked parent -> 409 (v1.3 §6.3)", 409, () =>
     request("POST", "/api/organization/students/add-existing", {
       token: org2Token,
       body: { studentId: student1.id, grade: "1", classroom: "A", zoneId: zone.id },
     })
   );
 
-  await check<StudentRes>("6.10 add-existing: student in no org joins org 1, identity unchanged", 200, () =>
+  await check<StudentRes>("6.10 add-existing: student in no org joins org 1 immediately (201), identity unchanged", 201, () =>
     request("POST", "/api/organization/students/add-existing", {
       token: orgToken,
       body: { studentId: zed.id, grade: "6", classroom: "D", zoneId: zone.id },
@@ -999,18 +1057,13 @@ async function main() {
     }
   );
 
-  await check<StudentRes>("6.11a Transfer Nour from org 2 to org 1, identity unchanged", 200, () =>
+  await checkNegative("6.11a Nour (org 2, no linked parent yet) cannot be requested -> 409", 409, () =>
     request("POST", "/api/organization/students/add-existing", {
       token: orgToken,
       body: { studentId: studentN.id, grade: "3", classroom: "A", zoneId: zone.id },
-    }),
-    (d) => {
-      if (d.studentCode !== studentN.studentCode || d.name !== studentN.name || d.parentNum !== studentN.parentNum) {
-        throw new Error(`Identity changed: ${JSON.stringify(d)}`);
-      }
-    }
+    })
   );
-  await checkNegative("6.11b Org 2 lost Nour -> GET 404", 404, () =>
+  await check("6.11b Org 2 still has Nour (transfer happens in section 7 with parent approval)", 200, () =>
     request("GET", `/api/organization/students/${studentN.id}`, { token: org2Token })
   );
 
@@ -1027,6 +1080,29 @@ async function main() {
         throw new Error("Org 2 list leaked org 1 students");
       }
     }
+  );
+
+  // Trip 2 is an afternoon trip: no boarding list; arrived-home rules (v1.3 §7.2)
+  await checkNegative("6.13a Boarding on an afternoon trip -> 409", 409, () =>
+    request("POST", "/api/drivers/trip/pickup-point/boarding", {
+      token: drvToken,
+      body: { tripId: run2Id, pickupPointId: pp1.id, studentIds: [] },
+    })
+  );
+  await check<{ arrivedHome: Array<{ id: string; markedAt: string }> }>("6.13b Student 1 arrived home", 200, () =>
+    request("POST", "/api/drivers/trip/students/arrived-home", {
+      token: drvToken,
+      body: { tripId: run2Id, studentIds: [student1.id] },
+    }),
+    (d) => {
+      if (d.arrivedHome.length !== 1 || d.arrivedHome[0]!.id !== student1.id) throw new Error(JSON.stringify(d));
+    }
+  );
+  await checkNegative("6.13c Arrived home again (no longer toBeDropped) -> 409", 409, () =>
+    request("POST", "/api/drivers/trip/students/arrived-home", {
+      token: drvToken,
+      body: { tripId: run2Id, studentIds: [student1.id] },
+    })
   );
 
   // Finish trip 2 (before any parent exists, so it creates no parent notifications)
@@ -1064,29 +1140,17 @@ async function main() {
   await checkNegative("6.14b DELETE student on an active trip of this org -> 409", 409, () =>
     request("DELETE", `/api/organization/students/${student2.id}`, { token: orgToken })
   );
-  await check<StudentRes>("6.14c Transfer student 2 to org 2 (no inProgress run)", 200, () =>
+  await checkNegative("6.14c Org 2 requests student 2 (no linked parent) -> 409", 409, () =>
     request("POST", "/api/organization/students/add-existing", {
       token: org2Token,
       body: { studentId: student2.id, grade: "4", classroom: "B", zoneId: zone.id },
     })
   );
-  await check<{ students: Array<{ id: string }> }>("6.14d Old org's notStarted trip lost the student", 200, () =>
+  await check<{ students: Array<{ id: string }> }>("6.14d Student 2 did not move: still on trip 4", 200, () =>
     request("GET", `/api/organization/trips/${trip4.id}`, { token: orgToken }),
     (d) => {
-      if (d.students.some((s) => s.id === student2.id)) throw new Error("Student still on trip 4");
+      if (!d.students.some((s) => s.id === student2.id)) throw new Error("Student 2 left trip 4");
     }
-  );
-  await check<{ students: Array<{ id: string }> }>("6.14e Old org's finished trip keeps the history row", 200, () =>
-    request("GET", `/api/organization/trips/${trip.id}`, { token: orgToken }),
-    (d) => {
-      if (!d.students.some((s) => s.id === student2.id)) throw new Error("History row removed from trip 1");
-    }
-  );
-  await check<StudentRes>("6.14f Move student 2 back to org 1", 200, () =>
-    request("POST", "/api/organization/students/add-existing", {
-      token: orgToken,
-      body: { studentId: student2.id, grade: "4", classroom: "B", zoneId: zone.id },
-    })
   );
 
   // ── 7. Contract v2: parent app ────────────────────────────────────────────
@@ -1106,15 +1170,8 @@ async function main() {
   const parentBPhone = `+2017${String(ts).slice(-8)}`;
   const parentPassword = "ParentPass1";
 
-  await check<unknown>("7.1 Parent signup with an unknown code -> 400", 400, async () => {
-    const res = await request("POST", "/api/parents/signup", {
-      body: { name: "X", phone: `+2018${String(ts).slice(-8)}`, password: parentPassword, studentCodes: ["STU-NOPE"] },
-    });
-    if (res.status === 400 && !res.body.errors?.some((e) => e.field === "studentCodes")) {
-      throw new Error(`errors[].field is not studentCodes: ${JSON.stringify(res.body)}`);
-    }
-    return res;
-  });
+  // 7.1 (signup with an unknown code -> 400) moved to the unit tests: its login
+  // limiter slot is used by the financial department login in section 9.
 
   const parentA = await check<{ token: string; user: { id: string; name: string; phone: string; image: string | null } }>(
     "7.2 Parent A signup with student 1 + Nour",
@@ -1169,6 +1226,123 @@ async function main() {
   );
   await checkNegative("7.7e Unlink a child that is not linked -> 404", 404, () =>
     request("DELETE", `/api/parents/children/${zed.id}`, { token: pB })
+  );
+
+  // ── 7T. Contract v1.3 §6.3 / §9.7: transfers with parent approval ─────────
+  type TransferRes = {
+    id: string;
+    status: string;
+    student: { id: string; studentCode: string };
+    fromOrganization: { id: string; name: string } | null;
+    toOrganization: { id: string; name: string };
+    grade: string;
+    decidedAt: string | null;
+  };
+  const transferN = await check<TransferRes>("7.7f Org 1 add-existing Nour (org 2, parent A linked) -> 201 transfer request", 201, async () => {
+    const res = await request<TransferRes>("POST", "/api/organization/students/add-existing", {
+      token: orgToken,
+      body: { studentId: studentN.id, grade: "3", classroom: "A", zoneId: zone.id },
+    });
+    if (res.status === 201 && res.body.message !== "Transfer request sent to the parent") {
+      throw new Error(`Unexpected message: ${res.body.message}`);
+    }
+    return res;
+  }, (d) => {
+    if (d.status !== "pending" || d.student.id !== studentN.id || d.toOrganization.name !== `Org ${ts}` || d.fromOrganization?.name !== `Org2 ${ts}`) {
+      throw new Error(JSON.stringify(d));
+    }
+  });
+  await checkNegative("7.7g A second request while one is pending -> 409", 409, () =>
+    request("POST", "/api/organization/students/add-existing", {
+      token: orgToken,
+      body: { studentId: studentN.id, grade: "3", classroom: "A", zoneId: zone.id },
+    })
+  );
+  await check<{ items: TransferRes[] }>("7.7h Org 1 GET /student-transfers?status=pending lists it", 200, () =>
+    request("GET", "/api/organization/student-transfers?status=pending", { token: orgToken }),
+    (d) => {
+      if (!d.items.some((t) => t.id === transferN.id)) throw new Error("Request missing");
+    }
+  );
+  await check<{ items: TransferRes[] }>("7.7i Org 2 does not see requests TO org 1", 200, () =>
+    request("GET", "/api/organization/student-transfers", { token: org2Token }),
+    (d) => {
+      if (d.items.some((t) => t.id === transferN.id)) throw new Error("Leaked to org 2");
+    }
+  );
+  await check<TransferRes[]>("7.7j Parent A GET /transfer-requests lists it; parent B (not linked to Nour) does not", 200, async () => {
+    const b = await request<TransferRes[]>("GET", "/api/parents/transfer-requests", { token: pB });
+    if (b.body.data?.some((t) => t.id === transferN.id)) throw new Error("Parent B sees Nour's request");
+    return request<TransferRes[]>("GET", "/api/parents/transfer-requests", { token: pA });
+  }, (d) => {
+    if (!d.some((t) => t.id === transferN.id)) throw new Error("Parent A does not see the request");
+  });
+  await checkNegative("7.7k Parent B accepts Nour's request -> 404", 404, () =>
+    request("POST", `/api/parents/transfer-requests/${transferN.id}/accept`, { token: pB })
+  );
+  await check<{ items: Array<{ alertType: string; referenceId: string | null; tripId: string | null; pickupPointId: string | null; order: number | null }> }>(
+    "7.7l Parent A has a transferRequest notification (referenceId = request id, trip fields null)",
+    200,
+    () => request("GET", `/api/parents/notifications?studentId=${studentN.id}`, { token: pA }),
+    (d) => {
+      const n = d.items.find((x) => x.alertType === "transferRequest");
+      if (!n || n.referenceId !== transferN.id || n.tripId !== null || n.pickupPointId !== null || n.order !== null) {
+        throw new Error(JSON.stringify(d.items));
+      }
+    }
+  );
+  await check<TransferRes>("7.7m Parent A accepts -> student moves to org 1", 200, () =>
+    request("POST", `/api/parents/transfer-requests/${transferN.id}/accept`, { token: pA }),
+    (d) => {
+      if (d.status !== "accepted" || !d.decidedAt) throw new Error(JSON.stringify(d));
+    }
+  );
+  await checkNegative("7.7n Accept again -> 409", 409, () =>
+    request("POST", `/api/parents/transfer-requests/${transferN.id}/accept`, { token: pA })
+  );
+  await checkNegative("7.7o Org 2 lost Nour -> GET 404", 404, () =>
+    request("GET", `/api/organization/students/${studentN.id}`, { token: org2Token })
+  );
+  await check<StudentRes>("7.7p Org 1 has Nour with the request placement, identity unchanged", 200, () =>
+    request("GET", `/api/organization/students/${studentN.id}`, { token: orgToken }),
+    (d) => {
+      if (d.grade !== "3" || d.classroom !== "A" || d.studentCode !== studentN.studentCode || d.name !== studentN.name) {
+        throw new Error(JSON.stringify(d));
+      }
+    }
+  );
+  const transferS1 = await check<TransferRes>("7.7q Org 2 requests student 1 (parents A and B)", 201, () =>
+    request("POST", "/api/organization/students/add-existing", {
+      token: org2Token,
+      body: { studentId: student1.id, grade: "9", classroom: "Z", zoneId: zone.id },
+    })
+  );
+  await check("7.7r Org 2 cancels its pending request", 200, () =>
+    request("DELETE", `/api/organization/student-transfers/${transferS1.id}`, { token: org2Token })
+  );
+  await checkNegative("7.7s Cancel again -> 409", 409, () =>
+    request("DELETE", `/api/organization/student-transfers/${transferS1.id}`, { token: org2Token })
+  );
+  await checkNegative("7.7t Org 1 cannot cancel org 2's request -> 404", 404, () =>
+    request("DELETE", `/api/organization/student-transfers/${transferS1.id}`, { token: orgToken })
+  );
+  const transferS1b = await check<TransferRes>("7.7u Org 2 requests student 1 again", 201, () =>
+    request("POST", "/api/organization/students/add-existing", {
+      token: org2Token,
+      body: { studentId: student1.id, grade: "9", classroom: "Z", zoneId: zone.id },
+    })
+  );
+  await check<TransferRes>("7.7v Parent B rejects", 200, () =>
+    request("POST", `/api/parents/transfer-requests/${transferS1b.id}/reject`, { token: pB }),
+    (d) => {
+      if (d.status !== "rejected") throw new Error(JSON.stringify(d));
+    }
+  );
+  await checkNegative("7.7w Parent A accepts after B's decision -> 409 (first decision stands)", 409, () =>
+    request("POST", `/api/parents/transfer-requests/${transferS1b.id}/accept`, { token: pA })
+  );
+  await check("7.7x Student 1 stays in org 1", 200, () =>
+    request("GET", `/api/organization/students/${student1.id}`, { token: orgToken })
   );
 
   // Trip 3: 3 stops. Nour -> stop 1, student 2 (no parent) -> stop 2, student 1 -> stop 3
@@ -1240,7 +1414,7 @@ async function main() {
     }>;
   };
   const homeKeys = [
-    "id", "rideName", "rideNameAr", "rideType", "date", "startTime", "status",
+    "id", "rideName", "rideNameAr", "rideType", "date", "startTime", "status", "attendanceStatus",
     "studentPickupPointId", "currentPickupPointId", "pickupPoints",
   ];
   await check<HomeRes>("7.10 Parent A GET /home before start: route stops all pending", 200, () =>
@@ -1259,10 +1433,12 @@ async function main() {
     }
   );
 
-  const drive = (path: string, body: Record<string, string>) => () => request("POST", path, { token: drvToken, body });
+  const drive = (path: string, body: Record<string, unknown>) => () => request("POST", path, { token: drvToken, body });
   await check("7.11 Driver starts trip 3", 200, drive("/api/drivers/trip/start", { tripId: run3Id }));
   await check("7.12 Arrive stop 1", 200, drive("/api/drivers/trip/pickup-point/arrive", { tripId: run3Id, pickupPointId: pp1.id }));
   await checkNegative("7.13 Retry arrive stop 1 -> 409 (no duplicate notifications)", 409, drive("/api/drivers/trip/pickup-point/arrive", { tripId: run3Id, pickupPointId: pp1.id }));
+  await checkNegative("7.13b Complete stop 1 before the boarding list -> 409", 409, drive("/api/drivers/trip/pickup-point/complete", { tripId: run3Id, pickupPointId: pp1.id }));
+  await check("7.13c Boarding stop 1 (Nour)", 200, drive("/api/drivers/trip/pickup-point/boarding", { tripId: run3Id, pickupPointId: pp1.id, studentIds: [studentN.id] }));
   await check("7.14 Complete stop 1", 200, drive("/api/drivers/trip/pickup-point/complete", { tripId: run3Id, pickupPointId: pp1.id }));
   await check("7.15 Arrive stop 2", 200, drive("/api/drivers/trip/pickup-point/arrive", { tripId: run3Id, pickupPointId: pp2.id }));
 
@@ -1275,10 +1451,33 @@ async function main() {
     }
   );
 
+  await check("7.16b Boarding stop 2 (student 2)", 200, drive("/api/drivers/trip/pickup-point/boarding", { tripId: run3Id, pickupPointId: pp2.id, studentIds: [student2.id] }));
   await check("7.17 Complete stop 2", 200, drive("/api/drivers/trip/pickup-point/complete", { tripId: run3Id, pickupPointId: pp2.id }));
   await check("7.18 Arrive stop 3", 200, drive("/api/drivers/trip/pickup-point/arrive", { tripId: run3Id, pickupPointId: pp3.id }));
+  await check("7.18b Boarding stop 3 (student 1)", 200, drive("/api/drivers/trip/pickup-point/boarding", { tripId: run3Id, pickupPointId: pp3.id, studentIds: [student1.id] }));
+  await check<HomeRes>("7.18c Parent A home: attendanceStatus boarded on trip 3", 200, () =>
+    request("GET", "/api/parents/home", { token: pA }),
+    (d) => {
+      const t = d.children.find((c) => c.id === student1.id)?.trips.find((x) => x.id === run3Id);
+      if (!t || t.attendanceStatus !== "boarded") throw new Error(JSON.stringify(t));
+    }
+  );
   await check("7.19 Complete stop 3", 200, drive("/api/drivers/trip/pickup-point/complete", { tripId: run3Id, pickupPointId: pp3.id }));
   await check("7.20 End trip 3", 200, drive("/api/drivers/trip/end", { tripId: run3Id }));
+  await check<Array<{ tripId: string; status: string; rideType: string }>>(
+    "7.20b Parent A GET /attendance: one row per trip today (trip 1 boarded, trip 2 arrivedHome, trip 3 boarded)",
+    200,
+    () => request("GET", `/api/parents/attendance?studentId=${student1.id}&date=${today}`, { token: pA }),
+    (d) => {
+      const got = new Map(d.map((r) => [r.tripId, r.status]));
+      if (d.length !== 3 || got.get(runId) !== "boarded" || got.get(run2Id) !== "arrivedHome" || got.get(run3Id) !== "boarded") {
+        throw new Error(JSON.stringify(d));
+      }
+    }
+  );
+  await checkNegative("7.20c Parent B GET /attendance for Nour (not linked) -> 404", 404, () =>
+    request("GET", `/api/parents/attendance?studentId=${studentN.id}&date=${today}`, { token: pB })
+  );
 
   const summarize = (page: NotificationPage) =>
     page.items
@@ -1364,6 +1563,531 @@ async function main() {
     }
   );
   void trip3;
+
+  // ── 8. Contract v1.3 Phase 1: parent plans, subscriptions, payments ─────────
+  // No new login/signup here: the shared login limiter allows 10 per 15 minutes
+  // and steps 1–7 already use all 10. Reuses saToken and Parent A (pA).
+  type ParentPlanRes = {
+    id: string;
+    name: string;
+    nameAr: string;
+    price: number;
+    durationDays: number;
+    includesFinancial: boolean;
+    includesTracking: boolean;
+    status?: string;
+  };
+  type SubscriptionRes = { id: string; parentPlanId: string; price: number; paymentReference: string; status: string; startDate: string; endDate: string; planName: string };
+  const planBody = {
+    name: `Pro ${ts}`,
+    nameAr: `برو ${ts}`,
+    description: "Wallet, purchase control, and live bus tracking",
+    descriptionAr: "المحفظة والتحكم في المشتريات وتتبع الحافلة",
+    price: 100.5,
+    durationDays: 30,
+    includesFinancial: true,
+    includesTracking: true,
+    status: "active",
+  };
+  const proPlan = await check<ParentPlanRes>("8.1 SA creates parent plan Pro", 201, () =>
+    request("POST", "/api/superadmin/parent-plans", { token: saToken, body: planBody }),
+    (d) => {
+      if (d.price !== 100.5 || d.durationDays !== 30 || d.status !== "active" || !d.id) throw new Error(JSON.stringify(d));
+    }
+  );
+  await checkNegative("8.2a Parent plan price 0 -> 400", 400, () =>
+    request("POST", "/api/superadmin/parent-plans", { token: saToken, body: { ...planBody, price: 0 } })
+  );
+  await checkNegative("8.2b Parent plan price with 3 decimals -> 400", 400, () =>
+    request("POST", "/api/superadmin/parent-plans", { token: saToken, body: { ...planBody, price: 10.555 } })
+  );
+  await checkNegative("8.2c Parent plan durationDays 0 -> 400", 400, () =>
+    request("POST", "/api/superadmin/parent-plans", { token: saToken, body: { ...planBody, durationDays: 0 } })
+  );
+  const hiddenPlan = await check<ParentPlanRes>("8.3 SA creates an inactive plan", 201, () =>
+    request("POST", "/api/superadmin/parent-plans", { token: saToken, body: { ...planBody, name: `Hidden ${ts}`, status: "inActive" } })
+  );
+  await check<{ items: ParentPlanRes[] }>("8.4 SA lists inactive plans (status filter + search)", 200, () =>
+    request("GET", `/api/superadmin/parent-plans?status=inActive&search=${encodeURIComponent(`Hidden ${ts}`)}`, { token: saToken }),
+    (d) => {
+      if (d.items.length !== 1 || d.items[0]!.id !== hiddenPlan.id) throw new Error(JSON.stringify(d));
+    }
+  );
+  await check<ParentPlanRes[]>("8.5 Parent sees active plans only, without status", 200, () =>
+    request("GET", "/api/parents/parent-plans", { token: pA }),
+    (d) => {
+      if (!d.some((p) => p.id === proPlan.id) || d.some((p) => p.id === hiddenPlan.id) || d.some((p) => "status" in p)) {
+        throw new Error(JSON.stringify(d));
+      }
+    }
+  );
+  await check<null>("8.6 Parent A has no subscription yet -> data null", 200, () =>
+    request("GET", "/api/parents/subscription", { token: pA }),
+    (d) => {
+      if (d !== null) throw new Error(JSON.stringify(d));
+    }
+  );
+  await checkNegative("8.7 Subscribe to an inactive plan -> 404", 404, () =>
+    request("POST", "/api/parents/subscribe", { token: pA, body: { parentPlanId: hiddenPlan.id, paymentReference: `e2e-hidden-${ts}` } })
+  );
+  await checkNegative("8.8 Payment for a subscription with a client amount -> 400", 400, () =>
+    request("POST", "/api/parents/payments", { token: pA, body: { purpose: "subscription", parentPlanId: proPlan.id, amount: 1 } })
+  );
+  await checkNegative("8.9 Wallet payment without a financial plan -> 403 (or 503 when Paymob is off)", 403, async () => {
+    const res = await request("POST", "/api/parents/payments", { token: pA, body: { purpose: "wallet", studentId: s1.id, amount: 50 } });
+    return res.status === 503 ? { ...res, status: 403 } : res;
+  });
+
+  const payment = await request<{ id: string; amount: number; status: string; checkout?: { clientSecret: string } }>(
+    "POST",
+    "/api/parents/payments",
+    { token: pA, body: { purpose: "subscription", parentPlanId: proPlan.id } }
+  );
+  const paymobOn = payment.status === 201;
+  if (paymobOn) {
+    await check("8.10 Paymob on: payment created with the plan amount and a checkout", 201, async () => payment, (d) => {
+      const p = d as { amount: number; status: string; checkout?: { clientSecret: string } };
+      if (p.amount !== 100.5 || p.status !== "pending" || !p.checkout?.clientSecret) throw new Error(JSON.stringify(d));
+    });
+    await check("8.11 GET own payment", 200, () => request("GET", `/api/parents/payments/${payment.body.data!.id}`, { token: pA }));
+    await checkNegative("8.12 Subscribe with an unpaid payment -> 400", 400, () =>
+      request("POST", "/api/parents/subscribe", { token: pA, body: { parentPlanId: proPlan.id, paymentReference: payment.body.data!.id } })
+    );
+    console.log("INFO 8.13+ skipped: Paymob is configured; a real paid payment is needed to subscribe.");
+  } else {
+    await check("8.10 Paymob off: POST /payments -> 503", 503, async () => payment);
+    await checkNegative("8.11 GET a payment that does not exist -> 404", 404, () =>
+      request("GET", `/api/parents/payments/missing-${ts}`, { token: pA })
+    );
+    const ref = `e2e-receipt-${ts}`;
+    const sub = await check<SubscriptionRes>("8.13 Parent A subscribes (trusting verifier, development)", 201, () =>
+      request("POST", "/api/parents/subscribe", { token: pA, body: { parentPlanId: proPlan.id, paymentReference: ref } }),
+      (d) => {
+        if (d.status !== "active" || d.price !== 100.5 || d.paymentReference !== ref || d.startDate !== today) throw new Error(JSON.stringify(d));
+      }
+    );
+    await checkNegative("8.14 Second subscribe while active -> 409", 409, () =>
+      request("POST", "/api/parents/subscribe", { token: pA, body: { parentPlanId: proPlan.id, paymentReference: `e2e-receipt2-${ts}` } })
+    );
+    await check<SubscriptionRes>("8.15 GET /subscription returns the active one", 200, () =>
+      request("GET", "/api/parents/subscription", { token: pA }),
+      (d) => {
+        if (d?.id !== sub.id) throw new Error(JSON.stringify(d));
+      }
+    );
+    await check<ParentPlanRes>("8.16 SA edits the plan price (the subscription keeps its snapshot)", 200, () =>
+      request("PUT", `/api/superadmin/parent-plans/${proPlan.id}`, { token: saToken, body: { price: 150, name: `Pro2 ${ts}` } })
+    );
+    await check<SubscriptionRes>("8.17 Subscription unchanged after the plan edit", 200, () =>
+      request("GET", "/api/parents/subscription", { token: pA }),
+      (d) => {
+        if (d.price !== 100.5 || d.planName !== `Pro ${ts}`) throw new Error(JSON.stringify(d));
+      }
+    );
+    await checkNegative("8.18 Delete a plan with an active subscription -> 409", 409, () =>
+      request("DELETE", `/api/superadmin/parent-plans/${proPlan.id}`, { token: saToken })
+    );
+    await check<{ items: Array<{ id: string; subscription: { parentPlanId: string } | null; children: unknown[] }> }>(
+      "8.19 SA /parents?hasActivePlan=true lists Parent A with the subscription",
+      200,
+      () => request("GET", `/api/superadmin/parents?hasActivePlan=true&search=${encodeURIComponent(parentAPhone)}`, { token: saToken }),
+      (d) => {
+        const a = d.items.find((p) => p.id === parentA.user.id);
+        if (!a || a.subscription?.parentPlanId !== proPlan.id || a.children.length < 1) throw new Error(JSON.stringify(d));
+      }
+    );
+  }
+  await check<{ items: Array<{ id: string }> }>("8.20 SA /parents?hasActivePlan=false excludes subscribed parents", 200, () =>
+    request("GET", `/api/superadmin/parents?hasActivePlan=false&search=${encodeURIComponent(parentAPhone)}`, { token: saToken }),
+    (d) => {
+      if (!paymobOn && d.items.some((p) => p.id === parentA.user.id)) throw new Error(JSON.stringify(d));
+    }
+  );
+  await check<{ summary: { parentsNum: number } }>("8.21 SA dashboard has parentsNum", 200, () =>
+    request("GET", "/api/superadmin/dashboard", { token: saToken }),
+    (d) => {
+      if (typeof d.summary.parentsNum !== "number" || d.summary.parentsNum < 2) throw new Error(JSON.stringify(d.summary));
+    }
+  );
+  await check("8.22 SA deletes the unused inactive plan", 200, () =>
+    request("DELETE", `/api/superadmin/parent-plans/${hiddenPlan.id}`, { token: saToken })
+  );
+  await checkNegative("8.23 Parent token on /api/superadmin/parent-plans -> 403", 403, () =>
+    request("GET", "/api/superadmin/parent-plans", { token: pA })
+  );
+  await checkNegative("8.24 Org token on /api/parents/subscription -> 403", 403, () =>
+    request("GET", "/api/parents/subscription", { token: orgToken })
+  );
+  await checkNegative("8.25 Paymob callback with a bad HMAC -> 401 (or 503 when Paymob is off)", paymobOn ? 401 : 503, () =>
+    request("POST", "/api/payments/paymob/processed?hmac=bad", { body: { type: "TRANSACTION", obj: { id: 1 } } })
+  );
+
+  // ── 9. Contract v1.3 Phase 3: financial departments, bracelet, wallets, payouts ──
+  // Uses ONE login (the financial department); see the limiter note above.
+  const fdPhone = `+2019${String(ts).slice(-8)}`;
+  const fdPassword = "FinPass12";
+  const fd = await check<{ id: string }>("9.1 Org creates a financial department", 201, () =>
+    request("POST", "/api/organization/financial-departments", {
+      token: orgToken,
+      body: { name: `Market ${ts}`, nameAr: "ماركت", phone: fdPhone, password: fdPassword, isOutsource: false },
+    })
+  );
+  const fdOut = await check<{ id: string }>("9.2 Org creates an outsource department", 201, () =>
+    request("POST", "/api/organization/financial-departments", {
+      token: orgToken,
+      body: { name: `Cafe ${ts}`, nameAr: "كافيه", phone: `+2018${String(ts).slice(-8)}`, password: fdPassword, isOutsource: true },
+    })
+  );
+  await checkNegative("9.3 Department with a taken phone -> 409", 409, () =>
+    request("POST", "/api/organization/financial-departments", {
+      token: orgToken,
+      body: { name: "Dup", nameAr: "مكرر", phone: fdPhone, password: fdPassword, isOutsource: false },
+    })
+  );
+  await checkNegative("9.4 Org 2 cannot see org 1 department -> 404", 404, () =>
+    request("GET", `/api/organization/financial-departments/${fd.id}`, { token: org2Token })
+  );
+  const bracelet = `NFC-${ts}`;
+  await check<{ braceletNfcId: string }>("9.5 Org sets the bracelet of student 1", 200, () =>
+    request("PUT", `/api/organization/students/${student1.id}`, { token: orgToken, body: { braceletNfcId: bracelet } }),
+    (d) => {
+      if (d.braceletNfcId !== bracelet) throw new Error(JSON.stringify(d));
+    }
+  );
+  const fdLogin = await check<{ token: string }>("9.6 Financial department login", 200, () =>
+    request("POST", "/api/financial/login", { body: { phone: fdPhone, password: fdPassword } })
+  );
+  const fT = fdLogin.token;
+  await checkNegative("9.7 Financial token on /api/parents/home -> 403", 403, () => request("GET", "/api/parents/home", { token: fT }));
+  await checkNegative("9.8 Org token on /api/financial/profile -> 403", 403, () => request("GET", "/api/financial/profile", { token: orgToken }));
+  await checkNegative("9.9 Profile update with isOutsource -> 400", 400, () =>
+    request("PUT", "/api/financial/profile", { token: fT, body: { isOutsource: true } })
+  );
+  const cat = await check<{ id: string }>("9.10 Financial creates a category", 201, () =>
+    request("POST", "/api/financial/categories", { token: fT, body: { name: "Drinks", nameAr: "مشروبات" } })
+  );
+  const prod = await check<{ id: string; variations: Array<{ id: string; price: number }> }>("9.11 Financial creates a product", 201, () =>
+    request("POST", "/api/financial/products", {
+      token: fT,
+      body: {
+        name: "Juice", nameAr: "عصير", categoryId: cat.id, isActive: true,
+        variations: [
+          { name: "Large", nameAr: "كبير", price: 12.5, isActive: true },
+          { name: "Small", nameAr: "صغير", price: 7.25, isActive: true },
+        ],
+      },
+    })
+  );
+  const vLarge = prod.variations.find((v) => v.price === 12.5)!;
+  const vSmall = prod.variations.find((v) => v.price === 7.25)!;
+  await checkNegative("9.12 Category in use cannot be deleted -> 409", 409, () => request("DELETE", `/api/financial/categories/${cat.id}`, { token: fT }));
+  await checkNegative("9.13 Financial payout for a non-outsource department -> 403", 403, () =>
+    request("POST", "/api/financial/payouts", { token: fT, body: { amount: 1 } })
+  );
+  const payBody = {
+    braceletNfcId: bracelet,
+    items: [
+      { productId: prod.id, variationId: vLarge.id, quantity: 2 },
+      { productId: prod.id, variationId: vSmall.id, quantity: 1 },
+    ],
+  };
+  await checkNegative("9.14 /pay without Idempotency-Key -> 400", 400, () => request("POST", "/api/financial/pay", { token: fT, body: payBody }));
+
+  if (!paymobOn) {
+    const chargeRef = `e2e-wallet-${ts}`;
+    await check("9.15 Parent A charges student 1 wallet (100.25)", 201, () =>
+      request("POST", "/api/parents/wallet/charge", {
+        token: pA,
+        body: { studentId: student1.id, amount: 100.25, paymentReference: chargeRef },
+        headers: { "Idempotency-Key": `charge-${ts}` },
+      })
+    );
+    await checkNegative("9.16 Same paymentReference again -> 409", 409, () =>
+      request("POST", "/api/parents/wallet/charge", { token: pA, body: { studentId: student1.id, amount: 100.25, paymentReference: chargeRef } })
+    );
+    await check("9.17 Parent A lists departments", 200, () => request("GET", "/api/parents/departments", { token: pA }));
+    const block = await check<{ id: string }>("9.18 Parent A blocks the category", 201, () =>
+      request("POST", "/api/parents/blocks", { token: pA, body: { studentId: student1.id, categoryId: cat.id, productId: null } })
+    );
+    await checkNegative("9.19 /pay of a blocked category -> 403", 403, () =>
+      request("POST", "/api/financial/pay", { token: fT, body: payBody, headers: { "Idempotency-Key": `pay-blocked-${ts}` } })
+    );
+    // Parent B has no Pro plan (403 at the gate); with one it would be 404 (not their block).
+    await checkNegative("9.20 Parent B cannot delete Parent A block -> 403/404", 404, async () => {
+      const res = await request("DELETE", `/api/parents/blocks/${block.id}`, { token: pB });
+      return res.status === 403 ? { ...res, status: 404 } : res;
+    });
+    await check("9.21 Parent A removes the block", 200, () => request("DELETE", `/api/parents/blocks/${block.id}`, { token: pA }));
+    const payKey = { "Idempotency-Key": `pay-${ts}` };
+    const purchase = await check<{ id: string; total: number; studentWalletBalance: number }>("9.22 /pay 2x12.50 + 7.25 = 32.25", 201, () =>
+      request("POST", "/api/financial/pay", { token: fT, body: payBody, headers: payKey }),
+      (d) => {
+        if (d.total !== 32.25 || d.studentWalletBalance !== 68) throw new Error(JSON.stringify(d));
+      }
+    );
+    await check<{ id: string }>("9.23 Same key replays the purchase", 201, async () => {
+      const res = await request<{ id: string }>("POST", "/api/financial/pay", { token: fT, body: payBody, headers: payKey });
+      if (res.headers?.get("idempotent-replay") !== "true") throw new Error("missing Idempotent-Replay header");
+      return res;
+    }, (d) => {
+      if (d.id !== purchase.id) throw new Error(JSON.stringify(d));
+    });
+    await checkNegative("9.24 Same key with another body -> 422", 422, () =>
+      request("POST", "/api/financial/pay", { token: fT, body: { ...payBody, items: [payBody.items[0]] }, headers: payKey })
+    );
+    await checkNegative("9.25 Insufficient balance -> 400", 400, () =>
+      request("POST", "/api/financial/pay", {
+        token: fT,
+        body: { braceletNfcId: bracelet, items: [{ productId: prod.id, variationId: vLarge.id, quantity: 10 }] },
+        headers: { "Idempotency-Key": `pay-big-${ts}` },
+      })
+    );
+    await check("9.26 Financial dashboard", 200, () => request("GET", `/api/financial/dashboard?startDate=${today}&endDate=${today}`, { token: fT }));
+    await check<{ totalSales: number }>("9.27 Financial report", 200, () =>
+      request("GET", `/api/financial/reports?startDate=${today}&endDate=${today}`, { token: fT }),
+      (d) => {
+        if (d.totalSales !== 32.25) throw new Error(JSON.stringify(d));
+      }
+    );
+    await check("9.28 Parent A purchase history", 200, () => request("GET", `/api/parents/purchases?studentId=${student1.id}`, { token: pA }));
+    await check("9.29 Parent A wallet transactions", 200, () => request("GET", `/api/parents/wallet/transactions?studentId=${student1.id}`, { token: pA }));
+    await checkNegative("9.30 Org payout for an outsource department -> 403", 403, () =>
+      request("POST", `/api/organization/financial-departments/${fdOut.id}/payouts`, { token: orgToken, body: { amount: 1 } })
+    );
+    await checkNegative("9.31 Org payout above the balance -> 400", 400, () =>
+      request("POST", `/api/organization/financial-departments/${fd.id}/payouts`, { token: orgToken, body: { amount: 32.26 } })
+    );
+    const payout1 = await check<{ id: string }>("9.32 Org requests a payout of 20", 201, () =>
+      request("POST", `/api/organization/financial-departments/${fd.id}/payouts`, { token: orgToken, body: { amount: 20, note: "Week 1" } })
+    );
+    await checkNegative("9.33 isOutsource locked while a payout is pending -> 409", 409, () =>
+      request("PUT", `/api/organization/financial-departments/${fd.id}`, { token: orgToken, body: { isOutsource: true } })
+    );
+    await check("9.34 SA lists pending payouts", 200, () => request("GET", `/api/superadmin/payouts?status=pending&organizationId=${org.id}`, { token: saToken }));
+    await checkNegative("9.35 Reject without a reason -> 400", 400, () => request("POST", `/api/superadmin/payouts/${payout1.id}/reject`, { token: saToken, body: {} }));
+    await check("9.36 SA rejects the payout", 200, () =>
+      request("POST", `/api/superadmin/payouts/${payout1.id}/reject`, { token: saToken, body: { reason: "Does not match" } })
+    );
+    await checkNegative("9.37 Approve after reject -> 409", 409, () => request("POST", `/api/superadmin/payouts/${payout1.id}/approve`, { token: saToken }));
+    const payout2 = await check<{ id: string }>("9.38 Org requests a payout of 30 (Idempotency-Key)", 201, () =>
+      request("POST", `/api/organization/financial-departments/${fd.id}/payouts`, {
+        token: orgToken, body: { amount: 30 }, headers: { "Idempotency-Key": `payout-${ts}` },
+      })
+    );
+    await check("9.39 SA approves", 200, () => request("POST", `/api/superadmin/payouts/${payout2.id}/approve`, { token: saToken }));
+    await check<{ availableBalance: number; pendingPayout: number }>("9.40 Department wallet = 2.25, nothing pending", 200, () =>
+      request("GET", "/api/financial/wallet", { token: fT }),
+      (d) => {
+        if (d.availableBalance !== 2.25 || d.pendingPayout !== 0) throw new Error(JSON.stringify(d));
+      }
+    );
+    await checkNegative("9.41 Delete a department with products -> 409", 409, () =>
+      request("DELETE", `/api/organization/financial-departments/${fd.id}`, { token: orgToken })
+    );
+    await checkNegative("9.42 Delete a sold product -> 409", 409, () => request("DELETE", `/api/financial/products/${prod.id}`, { token: fT }));
+  } else {
+    console.log("INFO 9.15+ skipped: Paymob is configured, so Parent A has no Pro plan in this run.");
+  }
+  await check("9.43 Financial logout", 200, () => request("POST", "/api/financial/logout", { token: fT }));
+  await checkNegative("9.44 Revoked financial token -> 401", 401, () => request("GET", "/api/financial/profile", { token: fT }));
+  console.log("INFO run `npm run reconcile` now: every balance must match its ledger.");
+
+  // ── 10. Contract v1.3 Phase 4: Socket.IO live tracking (§0.10) ──
+  // No login here (the limiter is already used up): existing tokens only.
+  type SocketAck = { ok: boolean; message?: string };
+  const sockets: ClientSocket[] = [];
+  const openSocket = (token: string | undefined) => {
+    const s = ioClient(BASE_URL, {
+      path: "/socket.io",
+      transports: ["websocket"],
+      reconnection: false,
+      forceNew: true,
+      ...(token !== undefined ? { auth: { token } } : {}),
+    });
+    sockets.push(s);
+    return s;
+  };
+  const socketConnects = (token: string) =>
+    new Promise<ClientSocket>((resolve, reject) => {
+      const s = openSocket(token);
+      s.once("connect", () => resolve(s));
+      s.once("connect_error", (err) => reject(new Error(`connect_error: ${err.message}`)));
+    });
+  const socketRejected = (token: string | undefined) =>
+    new Promise<string>((resolve, reject) => {
+      const s = openSocket(token);
+      s.once("connect", () => reject(new Error("connected but should be rejected")));
+      s.once("connect_error", (err) => resolve(err.message));
+    });
+  /** Resolves with the first `name` event whose payload matches, or rejects after `ms`. */
+  const socketEvent = <T extends Record<string, unknown>>(s: ClientSocket, name: string, match: (p: T) => boolean = () => true, ms = 3000) =>
+    new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        s.off(name, handler);
+        reject(new Error(`no matching ${name} within ${ms} ms`));
+      }, ms);
+      const handler = (p: T) => {
+        if (!match(p)) return;
+        clearTimeout(timer);
+        s.off(name, handler);
+        resolve(p);
+      };
+      s.on(name, handler);
+    });
+  const collect = (s: ClientSocket, name: string) => {
+    const got: Array<Record<string, unknown>> = [];
+    s.on(name, (p: Record<string, unknown>) => got.push(p));
+    return got;
+  };
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  async function checkSocket(label: string, fn: () => Promise<void>): Promise<void> {
+    try {
+      await fn();
+      passed++;
+      console.log(`PASS [WS] ${label}`);
+    } catch (err) {
+      failed++;
+      console.error(`FAIL [WS] ${label} -> ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  await checkSocket("10.1 Handshake without a token is rejected", async () => {
+    const m = await socketRejected(undefined);
+    if (m !== "Missing or invalid authorization token") throw new Error(m);
+  });
+  await checkSocket("10.2 Handshake with a revoked token (driver 2 logged out) is rejected", async () => {
+    const m = await socketRejected(drv2Login.token);
+    if (m !== "Token has been invalidated") throw new Error(m);
+  });
+  await checkSocket("10.3 Super admin token cannot use live tracking", async () => {
+    const m = await socketRejected(saToken);
+    if (m !== "This account cannot use live tracking") throw new Error(m);
+  });
+
+  const wsOrg = await socketConnects(orgToken);
+  const wsOrg2 = await socketConnects(org2Token);
+  const wsParentA = await socketConnects(pA);
+  const wsDriver = await socketConnects(drvToken);
+  console.log("PASS [WS] 10.4 Org 1, org 2, parent A and driver sockets connected");
+  passed++;
+  const org2Got = collect(wsOrg2, "trip:status");
+  const org2Locations = collect(wsOrg2, "trip:location");
+
+  const trip4Name = `Live Ride ${ts}`;
+  await check<{ id: string }>("10.5 Create trip 4 for today (student 1 at stop 1)", 201, () =>
+    request("POST", "/api/organization/trips", {
+      token: orgToken,
+      body: {
+        rideName: trip4Name,
+        rideNameAr: `رحلة مباشرة ${ts}`,
+        rideType: "morning",
+        frequency: "once",
+        startDate: today,
+        startTime: "10:00",
+        driverId: driver1.id,
+        vehicleId: vehicle.id,
+        routeId: route3.id,
+        students: [{ studentId: student1.id, pickupPointId: pp1.id }],
+      },
+    })
+  );
+  const drvTrips4 = await check<Array<{ id: string; rideName: string }>>("10.6 Driver GET /trips (trip 4 run id)", 200, () =>
+    request("GET", "/api/drivers/trips", { token: drvToken })
+  );
+  const run4Id = drvTrips4.find((t) => t.rideName === trip4Name)?.id;
+  if (!run4Id) throw new Error("Trip 4 run not found in driver trips");
+
+  await checkSocket("10.7 location:update before the start -> ok:false (not in progress)", async () => {
+    const ack = (await wsDriver.timeout(3000).emitWithAck("location:update", { tripId: run4Id, lat: 30.05, lng: 31.33 })) as SocketAck;
+    if (ack.ok || ack.message !== "Trip is not in progress") throw new Error(JSON.stringify(ack));
+  });
+
+  {
+    const startStatus = socketEvent<{ tripId: string; tripStatus: string; pickupPointId: string | null; pickupPointStatus: string | null }>(
+      wsOrg,
+      "trip:status",
+      (p) => p.tripId === run4Id
+    );
+    const parentStatus = paymobOn ? null : socketEvent(wsParentA, "trip:status", (p) => p.tripId === run4Id);
+    await check("10.8 Driver starts trip 4 (HTTP)", 200, () => request("POST", "/api/drivers/trip/start", { token: drvToken, body: { tripId: run4Id } }));
+    await checkSocket("10.9 Org 1 gets trip:status inProgress, stop 1 approaching", async () => {
+      const p = await startStatus;
+      if (p.tripStatus !== "inProgress" || p.pickupPointId !== pp1.id || p.pickupPointStatus !== "approaching") throw new Error(JSON.stringify(p));
+    });
+    if (parentStatus) {
+      await checkSocket("10.10 Parent A (Pro with tracking) gets the same trip:status", async () => {
+        await parentStatus;
+      });
+    }
+  }
+
+  await pause(1100);
+  {
+    const atOrg = socketEvent<{ tripId: string; lat: number; lng: number; recordedAt: string }>(wsOrg, "trip:location", (p) => p.tripId === run4Id);
+    await checkSocket("10.11 Driver location:update -> ack ok, org 1 gets trip:location", async () => {
+      const ack = (await wsDriver.timeout(3000).emitWithAck("location:update", { tripId: run4Id, lat: 30.0561, lng: 31.3301 })) as SocketAck;
+      if (!ack.ok) throw new Error(JSON.stringify(ack));
+      const p = await atOrg;
+      if (p.lat !== 30.0561 || p.lng !== 31.3301 || !p.recordedAt) throw new Error(JSON.stringify(p));
+    });
+  }
+  await checkSocket("10.12 A second location inside one second is dropped", async () => {
+    const ack = (await wsDriver.timeout(3000).emitWithAck("location:update", { tripId: run4Id, lat: 30.06, lng: 31.34 })) as SocketAck;
+    if (ack.ok || ack.message !== "Too many location updates") throw new Error(JSON.stringify(ack));
+  });
+  await pause(1100);
+  await checkSocket("10.13 Invalid latitude -> ok:false", async () => {
+    const ack = (await wsDriver.timeout(3000).emitWithAck("location:update", { tripId: run4Id, lat: 91, lng: 31.34 })) as SocketAck;
+    if (ack.ok) throw new Error(JSON.stringify(ack));
+  });
+  await checkSocket("10.14 A parent cannot send locations", async () => {
+    const ack = (await wsParentA.timeout(3000).emitWithAck("location:update", { tripId: run4Id, lat: 30, lng: 31 })) as SocketAck;
+    if (ack.ok || ack.message !== "Only drivers and coordinators can send locations") throw new Error(JSON.stringify(ack));
+  });
+
+  {
+    const arrived = socketEvent<{ tripId: string; pickupPointId: string; pickupPointStatus: string; currentPickupPointId: string }>(
+      wsOrg,
+      "trip:status",
+      (p) => p.tripId === run4Id && p.pickupPointStatus === "arrived"
+    );
+    await check("10.15 Arrive stop 1 (HTTP)", 200, drive("/api/drivers/trip/pickup-point/arrive", { tripId: run4Id, pickupPointId: pp1.id }));
+    await checkSocket("10.16 trip:status arrived at stop 1", async () => {
+      const p = await arrived;
+      if (p.pickupPointId !== pp1.id || p.currentPickupPointId !== pp1.id) throw new Error(JSON.stringify(p));
+    });
+  }
+  {
+    // Attendance needs no Pro plan: parent A gets student:attendance in every mode.
+    const absent = socketEvent<{ studentId: string; tripId: string; status: string; rideType: string }>(
+      wsParentA,
+      "student:attendance",
+      (p) => p.tripId === run4Id
+    );
+    await check("10.17 Boarding stop 1 without student 1 (absent)", 200, drive("/api/drivers/trip/pickup-point/boarding", { tripId: run4Id, pickupPointId: pp1.id, studentIds: [] }));
+    await checkSocket("10.18 Parent A gets student:attendance absent", async () => {
+      const p = await absent;
+      if (p.studentId !== student1.id || p.status !== "absent" || p.rideType !== "morning") throw new Error(JSON.stringify(p));
+    });
+  }
+  {
+    const ended = socketEvent<{ tripId: string; tripStatus: string; pickupPointId: string | null; pickupPointStatus: string | null }>(
+      wsOrg,
+      "trip:status",
+      (p) => p.tripId === run4Id && p.tripStatus === "finished"
+    );
+    await check("10.19 End trip 4 (HTTP)", 200, drive("/api/drivers/trip/end", { tripId: run4Id }));
+    await checkSocket("10.20 trip:status finished with null stop fields", async () => {
+      const p = await ended;
+      if (p.pickupPointId !== null || p.pickupPointStatus !== null) throw new Error(JSON.stringify(p));
+    });
+  }
+  await pause(300);
+  await checkSocket("10.21 Org 2 received none of org 1's trip events", async () => {
+    const leaked = [...org2Got, ...org2Locations].filter((p) => p.tripId === run4Id);
+    if (leaked.length > 0) throw new Error(JSON.stringify(leaked));
+  });
+  for (const s of sockets) s.disconnect();
 
   console.log(`\nE2E Summary: ${passed} passed, ${failed} failed.`);
   process.exit(failed > 0 ? 1 : 0);

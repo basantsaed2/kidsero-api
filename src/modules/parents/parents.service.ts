@@ -93,6 +93,8 @@ export function formatHomeTrip(run: ParentTodayRun) {
     date: run.date,
     startTime: run.trip.startTime,
     status: run.status,
+    // v1.3 §9.6: null until the driver marks this child.
+    attendanceStatus: run.attendances?.[0]?.status ?? null,
     studentPickupPointId,
     currentPickupPointId: current?.id ?? null,
     pickupPoints: stops.map((s) => ({
@@ -284,7 +286,9 @@ export const parentsService = {
     });
 
     const orders = await parentsRepository.findRunStopOrders(
-      items.map((n) => ({ runId: n.runId, pickupPointId: n.pickupPointId }))
+      items.flatMap((n) =>
+        n.runId && n.pickupPointId ? [{ runId: n.runId, pickupPointId: n.pickupPointId }] : []
+      )
     );
     const orderOf = new Map(orders.map((o) => [`${o.runId}:${o.pickupPointId}`, o.order]));
 
@@ -294,13 +298,17 @@ export const parentsService = {
         alertType: n.alertType,
         studentId: n.studentId,
         studentName: n.student.name,
-        tripId: n.runId,
-        rideName: n.trip.rideName,
-        rideNameAr: n.trip.rideNameAr ?? null,
-        pickupPointId: n.pickupPointId,
-        pickupPointName: n.pickupPoint.pickupPointName,
-        pickupPointNameAr: n.pickupPoint.pickupPointNameAr ?? null,
-        order: orderOf.get(`${n.runId}:${n.pickupPointId}`) ?? 0,
+        tripId: n.runId ?? null,
+        rideName: n.trip?.rideName ?? null,
+        rideNameAr: n.trip?.rideNameAr ?? null,
+        pickupPointId: n.pickupPointId ?? null,
+        pickupPointName: n.pickupPoint?.pickupPointName ?? null,
+        pickupPointNameAr: n.pickupPoint?.pickupPointNameAr ?? null,
+        // No stop (transfer, or attendance of a child without a stop) → null.
+        order:
+          n.runId && n.pickupPointId ? (orderOf.get(`${n.runId}:${n.pickupPointId}`) ?? 0) : null,
+        // v1.3 §9.8: the transfer request id for transferRequest, else null.
+        referenceId: n.referenceId ?? null,
         createdAt: n.createdAt.toISOString(),
       })),
       total,

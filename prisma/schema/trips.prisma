@@ -71,6 +71,7 @@ model TripRun {
   pickupPoints        TripRunPickupPoint[]
   alerts              TripAlert[]
   parentNotifications ParentNotification[]
+  attendances         TripAttendance[]
 
   @@unique([tripId, date])
   @@index([organizationId])
@@ -85,15 +86,17 @@ model TripRun {
 /// Snapshot of one route stop captured when a trip run is started.
 /// Mutations to the route after the run starts never change these rows.
 model TripRunPickupPoint {
-  id            String            @id @default(uuid())
-  runId         String            @map("run_id")
-  run           TripRun           @relation(fields: [runId], references: [id], onDelete: Cascade)
-  pickupPointId String            @map("pickup_point_id")
-  pickupPoint   PickupPoint       @relation(fields: [pickupPointId], references: [id], onDelete: Restrict)
-  order         Int
-  status        PickupPointStatus @default(pending)
-  arrivedAt     DateTime?         @map("arrived_at")
-  completedAt   DateTime?         @map("completed_at")
+  id              String            @id @default(uuid())
+  runId           String            @map("run_id")
+  run             TripRun           @relation(fields: [runId], references: [id], onDelete: Cascade)
+  pickupPointId   String            @map("pickup_point_id")
+  pickupPoint     PickupPoint       @relation(fields: [pickupPointId], references: [id], onDelete: Restrict)
+  order           Int
+  status          PickupPointStatus @default(pending)
+  arrivedAt       DateTime?         @map("arrived_at")
+  completedAt     DateTime?         @map("completed_at")
+  /// Morning trips: set when the boarding list of this stop was saved (§7.1).
+  boardingSavedAt DateTime?         @map("boarding_saved_at")
 
   @@unique([runId, pickupPointId])
   @@unique([runId, order])

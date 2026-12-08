@@ -1,0 +1,252 @@
+// ── Contract v1.3 Phase 3: financial departments, catalog, wallets, payouts ──
+//
+// Money is DECIMAL(12,2). Balances change only inside one transaction together
+// with the ledger rows that explain them (department_transactions,
+// wallet_transactions, payouts) and an audit_logs row. `npm run reconcile`
+// checks that every balance still matches its ledger.
+
+/// A financial department of an organization (contract v1.3 §6.1). The
+/// department user signs in to the financial app (Part 8) with phone + password.
+/// availableBalance = Σ department_transactions.amount (sale +, payoutHold −,
+/// payoutRejected +). pendingPayout = Σ amount of its pending payouts.
+model FinancialDepartment {
+  id               String                  @id @default(uuid())
+  organizationId   String                  @map("organization_id")
+  organization     Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name             String
+  nameAr           String                  @map("name_ar")
+  /// Unique among financial departments only (decision: "financial phone").
+  phone            String                  @unique
+  password         String
+  isOutsource      Boolean                 @map("is_outsource")
+  logo             String?
+  availableBalance Decimal                 @default(0) @map("available_balance") @db.Decimal(12, 2)
+  pendingPayout    Decimal                 @default(0) @map("pending_payout") @db.Decimal(12, 2)
+  createdAt        DateTime                @default(now()) @map("created_at")
+  updatedAt        DateTime                @updatedAt @map("updated_at")
+  categories       ProductCategory[]
+  products         Product[]
+  purchases        Purchase[]
+  transactions     DepartmentTransaction[]
+  payouts          Payout[]
+
+  @@index([organizationId])
+  @@map("financial_departments")
+}
+
+/// Ledger of a department's available balance (contract v1.3 §8.6).
+/// amount is SIGNED: sale +, payoutHold −, payoutRejected +.
+model DepartmentTransaction {
+  id           String                    @id @default(uuid())
+  departmentId String                    @map("department_id")
+  department   FinancialDepartment       @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  type         DepartmentTransactionType
+  amount       Decimal                   @db.Decimal(12, 2)
+  /// The purchase id (sale) or the payout id (payoutHold, payoutRejected).
+  referenceId  String                    @map("reference_id") @db.VarChar(36)
+  createdAt    DateTime                  @default(now()) @map("created_at")
+
+  @@index([departmentId, createdAt])
+  @@index([departmentId, type])
+  @@index([referenceId])
+  @@map("department_transactions")
+}
+
+/// Product category of a department (contract v1.3 §8.3).
+model ProductCategory {
+  id           String              @id @default(uuid())
+  departmentId String              @map("department_id")
+  department   FinancialDepartment @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  name         String
+  nameAr       String              @map("name_ar")
+  createdAt    DateTime            @default(now()) @map("created_at")
+  updatedAt    DateTime            @updatedAt @map("updated_at")
+  products     Product[]
+  blocks       PurchaseBlock[]
+
+  @@index([departmentId, createdAt])
+  @@map("product_categories")
+}
+
+/// Product of a department (contract v1.3 §8.4). The price is on the variation.
+/// A sold product is never deleted (409); it is made inactive instead.
+model Product {
+  id            String              @id @default(uuid())
+  departmentId  String              @map("department_id")
+  department    FinancialDepartment @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  categoryId    String              @map("category_id")
+  category      ProductCategory     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  name          String
+  nameAr        String              @map("name_ar")
+  image         String?
+  isActive      Boolean             @default(true) @map("is_active")
+  createdAt     DateTime            @default(now()) @map("created_at")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+  variations    ProductVariation[]
+  purchaseItems PurchaseItem[]
+  blocks        PurchaseBlock[]
+
+  @@index([departmentId, isActive])
+  @@index([categoryId])
+  @@map("products")
+}
+
+/// Variation of a product (contract v1.3 §8.4). A sold variation is never
+/// deleted (409); isActive = false is the soft delete.
+model ProductVariation {
+  id            String         @id @default(uuid())
+  productId     String         @map("product_id")
+  product       Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name          String
+  nameAr        String         @map("name_ar")
+  price         Decimal        @db.Decimal(12, 2)
+  isActive      Boolean        @default(true) @map("is_active")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+  purchaseItems PurchaseItem[]
+
+  @@index([productId])
+  @@map("product_variations")
+}
+
+/// A bracelet payment (contract v1.3 §8.5). total = Σ purchase_items.lineTotal.
+model Purchase {
+  id           String              @id @default(uuid())
+  departmentId String              @map("department_id")
+  department   FinancialDepartment @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  studentId    String              @map("student_id")
+  student      Student             @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  total        Decimal             @db.Decimal(12, 2)
+  createdAt    DateTime            @default(now()) @map("created_at")
+  items        PurchaseItem[]
+  walletTx     WalletTransaction?
+
+  @@index([departmentId, createdAt])
+  @@index([studentId, createdAt])
+  @@map("purchases")
+}
+
+/// One line of a purchase. Names, category and unit price are snapshots taken at
+/// payment time; later catalog edits never change a past purchase.
+model PurchaseItem {
+  id              String           @id @default(uuid())
+  purchaseId      String           @map("purchase_id")
+  purchase        Purchase         @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  /// Line order as sent to POST /pay (0-based).
+  position        Int
+  productId       String           @map("product_id")
+  product         Product          @relation(fields: [productId], references: [id], onDelete: Restrict)
+  variationId     String           @map("variation_id")
+  variation       ProductVariation @relation(fields: [variationId], references: [id], onDelete: Restrict)
+  categoryId      String           @map("category_id") @db.VarChar(36)
+  categoryName    String           @map("category_name")
+  categoryNameAr  String           @map("category_name_ar")
+  productName     String           @map("product_name")
+  productNameAr   String           @map("product_name_ar")
+  variationName   String           @map("variation_name")
+  variationNameAr String           @map("variation_name_ar")
+  quantity        Int
+  unitPrice       Decimal          @map("unit_price") @db.Decimal(12, 2)
+  lineTotal       Decimal          @map("line_total") @db.Decimal(12, 2)
+
+  @@index([purchaseId])
+  @@index([productId])
+  @@index([variationId])
+  @@index([categoryId])
+  @@map("purchase_items")
+}
+
+/// Ledger of a student wallet (contract v1.3 §9.2). amount is always > 0:
+/// a charge adds it, a purchase removes it.
+/// walletBalance = Σ charge − Σ purchase.
+model WalletTransaction {
+  id         String                @id @default(uuid())
+  studentId  String                @map("student_id")
+  student    Student               @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  type       WalletTransactionType
+  amount     Decimal               @db.Decimal(12, 2)
+  /// Charges only: the paymentReference (payments.id). Unique: never reused.
+  paymentId  String?               @unique @map("payment_id")
+  payment    Payment?              @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  /// Purchases only.
+  purchaseId String?               @unique @map("purchase_id")
+  purchase   Purchase?             @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
+  /// The parent who charged (charges only).
+  parentId   String?               @map("parent_id")
+  parent     Parent?               @relation(fields: [parentId], references: [id], onDelete: SetNull)
+  createdAt  DateTime              @default(now()) @map("created_at")
+
+  @@index([studentId, createdAt])
+  @@index([parentId])
+  @@map("wallet_transactions")
+}
+
+/// A parent blocks a category or a product for one student (contract v1.3 §9.4).
+/// Exactly one of categoryId / productId is set. targetKey ("category:<id>" or
+/// "product:<id>") makes the unique index work (MySQL treats NULLs as distinct).
+model PurchaseBlock {
+  id         String           @id @default(uuid())
+  parentId   String           @map("parent_id")
+  parent     Parent           @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  studentId  String           @map("student_id")
+  student    Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  categoryId String?          @map("category_id")
+  category   ProductCategory? @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  productId  String?          @map("product_id")
+  product    Product?         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  targetKey  String           @map("target_key") @db.VarChar(64)
+  createdAt  DateTime         @default(now()) @map("created_at")
+
+  @@unique([parentId, studentId, targetKey])
+  @@index([studentId])
+  @@index([categoryId])
+  @@index([productId])
+  @@map("purchase_blocks")
+}
+
+/// Payout request (contract v1.3 §5.4, §6.1, §8.6). On request the amount moves
+/// from availableBalance to pendingPayout; approve removes it from pendingPayout
+/// for good; reject returns it to availableBalance (payoutRejected).
+model Payout {
+  id               String              @id @default(uuid())
+  departmentId     String              @map("department_id")
+  department       FinancialDepartment @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  amount           Decimal             @db.Decimal(12, 2)
+  status           PayoutStatus        @default(pending)
+  requestedBy      PayoutRequester     @map("requested_by")
+  /// The organization user (organization) or the department (department) id.
+  requestedById    String              @map("requested_by_id") @db.VarChar(36)
+  note             String?             @db.VarChar(500)
+  rejectReason     String?             @map("reject_reason") @db.VarChar(500)
+  decidedAt        DateTime?           @map("decided_at")
+  /// The super admin who approved or rejected (not in the contract object).
+  decidedByAdminId String?             @map("decided_by_admin_id")
+  decidedByAdmin   Admin?              @relation(fields: [decidedByAdminId], references: [id], onDelete: SetNull)
+  createdAt        DateTime            @default(now()) @map("created_at")
+
+  @@index([status, createdAt])
+  @@index([departmentId, status, createdAt])
+  @@index([decidedByAdminId])
+  @@map("payouts")
+}
+
+/// Append-only audit trail of every money movement, written in the same
+/// transaction. Never holds secrets or card data.
+model AuditLog {
+  id         String   @id @default(uuid())
+  /// superadmin | organization | financial | parent
+  actorPanel String   @map("actor_panel") @db.VarChar(20)
+  actorId    String   @map("actor_id") @db.VarChar(36)
+  /// e.g. wallet.charge, wallet.purchase, department.sale, payout.request
+  action     String   @db.VarChar(64)
+  /// student | financial_department | payout
+  entityType String   @map("entity_type") @db.VarChar(64)
+  entityId   String   @map("entity_id") @db.VarChar(36)
+  before     Json?
+  after      Json?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}

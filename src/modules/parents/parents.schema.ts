@@ -106,3 +106,22 @@ export function deviceFromAuthInput(input: {
   if (!input.fcmToken || !input.platform) return null;
   return { token: input.fcmToken, platform: input.platform, language: input.language ?? "ar" };
 }
+
+/** GET /api/superadmin/parents (contract v1.3 §5.2). */
+export const adminParentListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  search: z.string().optional(),
+  hasActivePlan: z.enum(["true", "false"]).optional(),
+});
+
+export type AdminParentListQuery = z.infer<typeof adminParentListQuerySchema>;
+
+// ── Contract v1.3 Phase 2 ───────────────────────────────────────────────────
+
+/** GET /attendance (§9.6): both keys required. */
+export const parentAttendanceQuerySchema = z.object({
+  studentId: z.string().trim().min(1, "studentId is required"),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "date must be YYYY-MM-DD"),
+});
+

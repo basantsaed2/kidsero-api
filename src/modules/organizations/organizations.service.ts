@@ -5,6 +5,7 @@ import {
   ConflictError,
   NotFoundError,
 } from "../../core/errors/app-error";
+import { disconnectOrganizationSockets } from "../../core/events/realtime-events";
 import { fileStorage, replaceFileOnUpdate } from "../../core/utils/file-storage";
 import { buildPaginatedResult, parsePagination } from "../../core/utils/pagination";
 import { organizationsRepository } from "./organizations.repository";
@@ -250,6 +251,12 @@ export const organizationsService = {
       organizationsRepository.update(id, updateData),
       organizationsRepository.findGlobalSettings(),
     ]);
+
+    // An organization that becomes inActive loses its live sockets (after the
+    // update is saved; never fails the request).
+    if (existing.status === "active" && updated.status !== "active") {
+      disconnectOrganizationSockets(id);
+    }
 
     return formatOrganization(updated, globalSettings);
   },

@@ -55,6 +55,14 @@ export function errorHandler(
     }
   }
 
+  // body-parser: request body over the route's limit (was a 500 before v1.3).
+  if (err && typeof err === "object" && (err as { type?: string }).type === "entity.too.large") {
+    return res.status(413).json({
+      message: "Request body is too large",
+      errors: [],
+    });
+  }
+
   if (err instanceof SyntaxError && "status" in err && (err as { status?: number }).status === 400) {
     return res.status(400).json({
       message: "Invalid JSON payload",

@@ -1,0 +1,52 @@
+// ── Contract v1.3 Phase 2: attendance (Part 7) and transfers (§6.3) ─────────
+
+/// One attendance mark per student per trip run (§7.1, §7.2, §9.6).
+/// pickupPointId is the child's stop on the trip at marking time (nullable).
+model TripAttendance {
+  id            String           @id @default(uuid())
+  runId         String           @map("run_id")
+  run           TripRun          @relation(fields: [runId], references: [id], onDelete: Cascade)
+  studentId     String           @map("student_id")
+  student       Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  pickupPointId String?          @map("pickup_point_id")
+  pickupPoint   PickupPoint?     @relation(fields: [pickupPointId], references: [id], onDelete: SetNull)
+  status        AttendanceStatus
+  markedAt      DateTime         @map("marked_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  @@unique([runId, studentId])
+  @@index([studentId, markedAt])
+  @@index([pickupPointId])
+  @@map("trip_attendances")
+}
+
+/// A request by `toOrganization` to take a student who is in `fromOrganization`.
+/// The student moves only when a linked parent accepts (§6.3, §9.7).
+/// At most one pending request per student (checked under a student row lock).
+model StudentTransferRequest {
+  id                 String         @id @default(uuid())
+  studentId          String         @map("student_id")
+  student            Student        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  fromOrganizationId String?        @map("from_organization_id")
+  fromOrganization   Organization?  @relation("TransferFrom", fields: [fromOrganizationId], references: [id], onDelete: SetNull)
+  toOrganizationId   String         @map("to_organization_id")
+  toOrganization     Organization   @relation("TransferTo", fields: [toOrganizationId], references: [id], onDelete: Cascade)
+  grade              String
+  classroom          String
+  zoneId             String?        @map("zone_id")
+  zone               Zone?          @relation(fields: [zoneId], references: [id], onDelete: SetNull)
+  status             TransferStatus @default(pending)
+  decidedByParentId  String?        @map("decided_by_parent_id")
+  decidedByParent    Parent?        @relation(fields: [decidedByParentId], references: [id], onDelete: SetNull)
+  decidedAt          DateTime?      @map("decided_at")
+  createdAt          DateTime       @default(now()) @map("created_at")
+  updatedAt          DateTime       @updatedAt @map("updated_at")
+
+  @@index([toOrganizationId, status, createdAt])
+  @@index([studentId, status])
+  @@index([fromOrganizationId])
+  @@index([zoneId])
+  @@index([decidedByParentId])
+  @@map("student_transfer_requests")
+}
