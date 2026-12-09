@@ -297,7 +297,8 @@ export const parentsService = {
         id: n.id,
         alertType: n.alertType,
         studentId: n.studentId,
-        studentName: n.student.name,
+        // Null for a payment notification (paymentApproved / paymentRejected, extension).
+        studentName: n.student?.name ?? null,
         tripId: n.runId ?? null,
         rideName: n.trip?.rideName ?? null,
         rideNameAr: n.trip?.rideNameAr ?? null,

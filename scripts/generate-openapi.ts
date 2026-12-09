@@ -54,7 +54,7 @@ function errorResponses(codes: number[]): JsonObject {
     413: "Request body is too large",
     422: "Idempotency-Key reused with a different request",
     502: "Payment provider is unavailable",
-    503: "Payments are not configured, or the provider could not be reached",
+    503: "Payment secrets are not configured, or the provider could not be reached",
   };
   const out: JsonObject = {};
   for (const code of codes) {
@@ -1996,6 +1996,7 @@ const paths: JsonObject = {
         "cityId",
         "countryId",
         "orgTypeId",
+        "planId",
         "orgCollectCash",
         "status",
       ],
@@ -2011,7 +2012,7 @@ const paths: JsonObject = {
         cityId: { type: "string" },
         countryId: { type: "string" },
         orgTypeId: { type: "string" },
-        planId: { type: "string", nullable: true },
+        planId: { type: "string", minLength: 1, description: "Required (contract v1.4 §10); missing or unknown → 400 field planId" },
         orgCollectCash: { type: "boolean" },
         status: { type: "string", enum: ["active", "inActive"] },
         cuttingDate: { type: "string", format: "date", nullable: true },
@@ -2052,7 +2053,7 @@ const paths: JsonObject = {
         cityId: { type: "string" },
         countryId: { type: "string" },
         orgTypeId: { type: "string" },
-        planId: { type: "string", nullable: true },
+        planId: { type: "string", minLength: 1, description: "Optional; null → 400 (contract v1.4 §10)" },
         orgCollectCash: { type: "boolean" },
         status: { type: "string", enum: ["active", "inActive"] },
         cuttingDate: { type: "string", format: "date", nullable: true },
@@ -2147,6 +2148,29 @@ const paths: JsonObject = {
     },
     updateExample: { pricePerStudent: 12 },
   }),
+  "/api/superadmin/plan/select": {
+    get: {
+      tags: ["Super Admin / Plans"],
+      summary: "Plans for the organization dropdown (contract v1.4 §10)",
+      description: "Every plan as { id, name, nameAr }, not paginated. Permission: plans view (the same as the plan resource; a role that manages organizations also needs plans view to fill the dropdown). Registered before /plan/{id}.",
+      responses: {
+        ...okResponse(
+          envelope(
+            {
+              type: "array",
+              items: {
+                type: "object",
+                required: ["id", "name", "nameAr"],
+                properties: { id: { type: "string" }, name: { type: "string" }, nameAr: { type: "string" } },
+              },
+            },
+            [{ id: "pl-1", name: "Basic", nameAr: "الأساسية" }]
+          )
+        ),
+        ...errorResponses([401, 403]),
+      },
+    },
+  },
   "/api/superadmin/settings": {
     get: {
       tags: ["Super Admin / Settings"],
@@ -3455,7 +3479,6 @@ const paths: JsonObject = {
     planName: "Pro",
     planNameAr: "برو",
     price: 100,
-    paymentReference: "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11",
     status: "active",
     includesFinancial: true,
     includesTracking: true,
@@ -3484,13 +3507,17 @@ const paths: JsonObject = {
   const paymentExample = {
     id: "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11",
     paymentReference: "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11",
-    purpose: "subscription",
-    parentPlanId: "pp1",
-    studentId: null,
+    purpose: "wallet",
+    parentPlanId: null,
+    studentId: "s1",
     amount: 100,
     currency: "EGP",
-    status: "pending",
+    status: "processing",
     claimed: false,
+    paymentMethodId: "pm-card",
+    paymentMethod: { id: "pm-card", name: "Card gateway", type: "integration" },
+    rejectReason: null,
+    decidedAt: null,
     createdAt: "2026-12-07T09:00:00Z",
     paidAt: null,
   };
@@ -3531,13 +3558,13 @@ const paths: JsonObject = {
   };
   schemas.ParentSubscription = {
     type: "object",
-    required: ["id", "parentPlanId", "planName", "planNameAr", "price", "paymentReference", "status", "includesFinancial", "includesTracking", "startDate", "endDate"],
+    required: ["id", "parentPlanId", "planName", "planNameAr", "price", "status", "includesFinancial", "includesTracking", "startDate", "endDate"],
     properties: {
       id: { type: "string" },
       ...subscriptionCore,
-      price: money("Plan price at subscribe time (snapshot)"),
-      paymentReference: { type: "string", description: "The payments.id that paid for this subscription (provisional)" },
+      price: money("Plan price at payment time (snapshot)"),
     },
+    description: "Contract v1.4 §11.5: paymentReference was removed from every subscription object.",
   };
   schemas.AdminParent = {
     type: "object",
@@ -3572,17 +3599,26 @@ const paths: JsonObject = {
   schemas.Payment = {
     type: "object",
     "x-extension": true,
-    required: ["id", "paymentReference", "purpose", "parentPlanId", "studentId", "amount", "currency", "status", "claimed", "createdAt", "paidAt"],
+    required: ["id", "paymentReference", "purpose", "parentPlanId", "studentId", "amount", "currency", "status", "claimed", "paymentMethodId", "paymentMethod", "rejectReason", "decidedAt", "createdAt", "paidAt"],
     properties: {
       id: { type: "string" },
-      paymentReference: { type: "string", description: "Same as id. Send it to POST /subscribe (or /wallet/charge)." },
+      paymentReference: { type: "string", description: "Same as id. Send it to POST /api/parents/wallet/charge (§9.2)." },
       purpose: { type: "string", enum: ["subscription", "wallet"] },
       parentPlanId: { type: "string", nullable: true },
       studentId: { type: "string", nullable: true },
       amount: money(),
       currency: { type: "string", enum: ["EGP"] },
-      status: { type: "string", enum: ["pending", "paid", "failed", "refunded"] },
+      status: { type: "string", enum: ["pending", "approved", "rejected", "processing", "paid", "failed", "refunded"] },
       claimed: { type: "boolean", description: "True once a subscription or wallet charge used it" },
+      paymentMethodId: { type: "string", nullable: true },
+      paymentMethod: {
+        type: "object",
+        nullable: true,
+        required: ["id", "name", "type"],
+        properties: { id: { type: "string" }, name: { type: "string" }, type: { type: "string", enum: ["manual", "integration"] } },
+      },
+      rejectReason: { type: "string", nullable: true, description: "Only for a rejected manual payment" },
+      decidedAt: { type: "string", format: "date-time", nullable: true, description: "When a super admin approved or rejected it" },
       createdAt: { type: "string", format: "date-time" },
       paidAt: { type: "string", format: "date-time", nullable: true },
     },
@@ -3596,9 +3632,12 @@ const paths: JsonObject = {
         properties: {
           checkout: {
             type: "object",
-            required: ["publicKey", "clientSecret", "checkoutUrl"],
+            required: ["paymentMethodId", "publicKey", "integrationId", "environment", "clientSecret", "checkoutUrl"],
             properties: {
-              publicKey: { type: "string", description: "Paymob public key (for the mobile SDKs)" },
+              paymentMethodId: { type: "string" },
+              publicKey: { type: "string", description: "Public key of the payment method (for the mobile SDKs)" },
+              integrationId: { type: "string" },
+              environment: { type: "string", enum: ["test", "live"] },
               clientSecret: { type: "string", description: "Intention client secret; never stored by the server" },
               checkoutUrl: { type: "string", description: "Paymob Unified Checkout URL" },
             },
@@ -3607,6 +3646,31 @@ const paths: JsonObject = {
       },
     ],
   };
+
+  function callbackPath(summary: string): JsonObject {
+    return {
+      post: {
+        tags: ["Payments / Webhooks"],
+        summary,
+        security: securedNone,
+        description:
+          "Public, called by the payment gateway only (Paymob Transaction Processed Callback). No bearer token; body limit 64 KB; own rate limit. The payment is found from obj.order.merchant_order_id (= special_reference = payments.id, untrusted) and the `hmac` query parameter is verified (HMAC-SHA512 over Paymob's documented fields, constant-time) with the stored HMAC secret of THAT payment's method. Invalid HMAC, unknown payment or malformed body → 400 and nothing changes. A valid success with the right amount and currency, confirmed with the gateway's inquiry API when the method has an apiKey (skipped without one), makes the payment paid and, for a parent plan, in the same transaction starts the subscription (that day + durationDays) or, when the parent already has an active subscription, extends it (endDate + the paid plan's durationDays; it keeps its own plan and flags). No parent notification for gateway results. A valid failure → failed. Duplicates are no-ops (200). 503 when the inquiry cannot be reached (the gateway retries).",
+        parameters: [queryParam("hmac", { type: "string" }, "HMAC-SHA512 hex computed by the gateway", true)],
+        requestBody: jsonBody(
+          {
+            type: "object",
+            required: ["type", "obj"],
+            properties: { type: { type: "string", example: "TRANSACTION" }, obj: { type: "object", additionalProperties: true } },
+          },
+          { type: "TRANSACTION", obj: { id: 192036465, success: true, pending: false, amount_cents: 10000, currency: "EGP", order: { id: 217503754, merchant_order_id: paymentExample.id } } }
+        ),
+        responses: {
+          ...okResponse(envelope({ type: "object", properties: { outcome: { type: "string" } } }, { outcome: "paid, subscription started" })),
+          ...errorResponses([400, 413, 503]),
+        },
+      },
+    };
+  }
 
   Object.assign(paths, {
     ...buildCrudPaths({
@@ -3648,21 +3712,35 @@ const paths: JsonObject = {
     },
     "/api/parents/subscribe": {
       post: {
-        tags: ["Parent App / Plans"],
-        summary: "Subscribe to a plan with a completed payment",
+        tags: ["Parent App / Subscriptions"],
+        summary: "Pay for a parent plan (contract v1.4 §11.5)",
         description:
-          "paymentReference is the id of a paid payment from POST /api/parents/payments (provisional). 404 plan missing or inactive; 409 already subscribed; 404 unknown or another parent's payment; 400 payment not completed or not matching; 409 payment already used.",
+          "The amount is the plan price from the database (plan snapshotted on the payment). Manual method: receipt (image) required, payment pending until the super admin approves; no subscription yet. Integration method: no receipt, payment processing, the gateway is started with that method's credentials and the response gains an additive checkout object; the subscription starts when the verified callback arrives. 400 paymentMethodId missing/unknown/inactive; 400 receipt missing for manual or sent for integration; 404 plan missing or inactive; 409 already an active subscription; 502 gateway unavailable.",
         requestBody: jsonBody(
           {
             type: "object",
-            required: ["parentPlanId", "paymentReference"],
-            properties: { parentPlanId: { type: "string" }, paymentReference: { type: "string", maxLength: 191 } },
+            required: ["parentPlanId", "paymentMethodId"],
+            additionalProperties: false,
+            properties: {
+              parentPlanId: { type: "string" },
+              paymentMethodId: { type: "string" },
+              receipt: { allOf: [ref("FileUpload")], nullable: true, description: "Required for a manual method, null/omitted for an integration. Images only (image/jpeg, image/jpg, image/png, max 5 MB per §0.6); a PDF → 400" },
+            },
           },
-          { parentPlanId: "pp1", paymentReference: subscriptionExample.paymentReference }
+          { parentPlanId: "pp1", paymentMethodId: "pm-manual", receipt: { fileName: "receipt.png", mimeType: "image/png", base64: "iVBORw0KGgo..." } }
         ),
         responses: {
-          ...createdResponse(envelope(ref("ParentSubscription"), subscriptionExample)),
-          ...errorResponses([400, 401, 403, 404, 409]),
+          ...createdResponse(
+            envelope(ref("SubscribePaymentResponse"), {
+              paymentId: "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11",
+              status: "pending",
+              amount: 100,
+              paymentMethod: { id: "pm-manual", name: "Bank transfer", type: "manual" },
+              receipt: "https://api.kidsero.com/uploads/receipts/r.png",
+              subscription: null,
+            })
+          ),
+          ...errorResponses([400, 401, 403, 404, 409, 502, 503]),
         },
       },
     },
@@ -3679,39 +3757,32 @@ const paths: JsonObject = {
     "/api/parents/payments": {
       post: {
         tags: ["Parent App / Payments"],
-        summary: "Start a Paymob payment (Not in contract v1.3)",
+        summary: "Start a wallet charge through the gateway (Not in the contract)",
         "x-extension": true,
         description:
-          "Extension, not in contract v1.3. Creates a pending payment and a Paymob intention. For a subscription the amount is the plan price from the database (an amount key is rejected). A wallet charge needs a linked student and an active financial plan (403 Pro plan required). Only a verified Paymob callback can make the payment paid.",
+          "Extension. Since v1.4 wallet charges only (purpose subscription → 400: use POST /subscribe). Order: Pro plan 403, linked student 404, no gateway 409 \"No payment gateway is configured\" (the default active integration method, else the only active one). Creates a processing payment and a gateway intention with that method's credentials. Only a verified callback makes it paid; then POST /wallet/charge claims it by paymentReference.",
         requestBody: jsonBody(
           {
-            oneOf: [
-              {
-                type: "object",
-                required: ["purpose", "parentPlanId"],
-                additionalProperties: false,
-                properties: { purpose: { type: "string", enum: ["subscription"] }, parentPlanId: { type: "string" } },
-              },
-              {
-                type: "object",
-                required: ["purpose", "studentId", "amount"],
-                additionalProperties: false,
-                properties: {
-                  purpose: { type: "string", enum: ["wallet"] },
-                  studentId: { type: "string" },
-                  amount: { ...money("Greater than 0, at most 2 decimals"), exclusiveMinimum: true, minimum: 0 },
-                },
-              },
-            ],
+            type: "object",
+            required: ["purpose", "studentId", "amount"],
+            additionalProperties: false,
+            properties: {
+              purpose: { type: "string", enum: ["wallet"] },
+              studentId: { type: "string" },
+              amount: { ...money("Greater than 0, at most 2 decimals"), exclusiveMinimum: true, minimum: 0 },
+            },
           },
-          { purpose: "subscription", parentPlanId: "pp1" }
+          { purpose: "wallet", studentId: "s1", amount: 100 }
         ),
         responses: {
           ...createdResponse(
             envelope(ref("PaymentCheckout"), {
               ...paymentExample,
               checkout: {
+                paymentMethodId: "pm-card",
                 publicKey: "egy_pk_test_xxx",
+                integrationId: "5966344",
+                environment: "test",
                 clientSecret: "egy_csk_test_xxx",
                 checkoutUrl: "https://eg.checkout.paymob.com/?publicKey=egy_pk_test_xxx&clientSecret=egy_csk_test_xxx",
               },
@@ -3724,35 +3795,301 @@ const paths: JsonObject = {
     "/api/parents/payments/{id}": {
       get: {
         tags: ["Parent App / Payments"],
-        summary: "Status of the parent's own payment (Not in contract v1.3)",
+        summary: "Status of the parent's own payment: wallet charge or plan payment (Not in the contract)",
         "x-extension": true,
-        parameters: [pathParam("id", "Payment id (= paymentReference)")],
+        description:
+          "Extension. The caller's own payment only (another parent's or unknown id → 404). Works for plan payments (POST /subscribe) too: the app reads rejectReason here after a paymentRejected notification.",
+        parameters: [pathParam("id", "Payment id (paymentId of /subscribe, or paymentReference of a wallet charge)")],
         responses: {
-          ...okResponse(envelope(ref("Payment"), { ...paymentExample, status: "paid", paidAt: "2026-12-07T09:01:00Z" })),
+          ...okResponse(
+            envelope(ref("Payment"), {
+              ...paymentExample,
+              purpose: "subscription",
+              parentPlanId: "pp1",
+              studentId: null,
+              status: "rejected",
+              paymentMethodId: "pm-manual",
+              paymentMethod: { id: "pm-manual", name: "Bank transfer", type: "manual" },
+              rejectReason: "Receipt is unreadable",
+              decidedAt: "2026-12-09T10:00:00Z",
+            })
+          ),
           ...errorResponses([401, 403, 404]),
         },
       },
     },
-    "/api/payments/paymob/processed": {
-      post: {
-        tags: ["Payments / Webhooks"],
-        summary: "Paymob Transaction Processed callback (Not in contract v1.3)",
-        "x-extension": true,
-        security: securedNone,
-        description:
-          "Extension, not in contract v1.3. Called by Paymob only. No bearer token: the `hmac` query parameter (HMAC-SHA512 over Paymob's documented fields) must be valid, otherwise 401 and nothing changes. Body limit 64 KB. A success is confirmed with Paymob's transaction inquiry API before the payment becomes paid. Duplicate callbacks are no-ops.",
-        parameters: [queryParam("hmac", { type: "string" }, "HMAC-SHA512 hex computed by Paymob", true)],
-        requestBody: jsonBody(
+    "/api/payments/callback": callbackPath("Gateway callback (contract v1.4 §11.5)"),
+    "/api/payments/paymob/processed": callbackPath("Older alias of /api/payments/callback (same handler)"),
+  });
+}
+
+// ── Contract v1.4: payment methods (§11), parent plan payments (§11.5) ─────
+{
+  const schemas = components.schemas as JsonObject;
+  const gatewayProps: JsonObject = {
+    environment: { type: "string", enum: ["test", "live"] },
+    isDefault: { type: "boolean", description: "Only one method is the default; saving true clears the others" },
+    secretKey: { type: "string", writeOnly: true, description: "Stored encrypted (AES-256-GCM); never returned" },
+    publicKey: { type: "string" },
+    integrationId: { type: "string" },
+    hmac: { type: "string", writeOnly: true, description: "Stored encrypted (AES-256-GCM); never returned" },
+    callbackUrl: { type: "string", format: "uri", description: "Absolute http(s) URL, normally https://<api-host>/api/payments/callback" },
+    apiKey: {
+      type: "string",
+      writeOnly: true,
+      "x-extension": true,
+      description:
+        "Extension (not in the contract), optional: the Paymob account API key for the transaction inquiry. Stored encrypted (AES-256-GCM); never returned (see hasApiKey). Omitted or \"\" on PUT keeps it. Without one the inquiry is skipped (HMAC, amount, currency and the unique transaction id are still enforced).",
+    },
+    redirectionUrl: {
+      type: "string",
+      format: "uri",
+      nullable: true,
+      "x-extension": true,
+      description: "Extension (not in the contract), optional: where the gateway sends the parent after paying. Absolute URL; https in production. null on PUT clears it.",
+    },
+  };
+  const baseProps: JsonObject = {
+    name: { type: "string", minLength: 1 },
+    nameAr: { type: "string", minLength: 1 },
+    logo: { allOf: [ref("FileUpload")], nullable: true },
+    isActive: { type: "boolean" },
+  };
+  schemas.PaymentMethod = {
+    type: "object",
+    required: ["id", "name", "nameAr", "logo", "type", "isActive", "isDefault", "environment", "publicKey", "integrationId", "callbackUrl", "hasSecretKey", "hasHmac", "hasApiKey", "redirectionUrl", "createdAt", "updatedAt"],
+    properties: {
+      id: { type: "string" },
+      name: { type: "string" },
+      nameAr: { type: "string" },
+      logo: { type: "string", nullable: true, description: "Image URL" },
+      type: { type: "string", enum: ["manual", "integration"] },
+      isActive: { type: "boolean" },
+      isDefault: { type: "boolean", description: "Always false for a manual method" },
+      environment: { type: "string", enum: ["test", "live"], nullable: true },
+      publicKey: { type: "string", nullable: true },
+      integrationId: { type: "string", nullable: true },
+      callbackUrl: { type: "string", nullable: true },
+      hasSecretKey: { type: "boolean", description: "The secret key itself is never returned" },
+      hasHmac: { type: "boolean", description: "The HMAC secret itself is never returned" },
+      hasApiKey: { type: "boolean", "x-extension": true, description: "Extension: an inquiry API key is stored (the key itself is never returned)" },
+      redirectionUrl: { type: "string", nullable: true, "x-extension": true, description: "Extension: where the gateway sends the parent after paying" },
+      createdAt: { type: "string", format: "date-time" },
+      updatedAt: { type: "string", format: "date-time" },
+    },
+  };
+  schemas.ParentPaymentMethod = {
+    type: "object",
+    required: ["id", "name", "nameAr", "logo", "type"],
+    description: "Manual: id, name, nameAr, logo, type. Integration adds publicKey, integrationId, environment, isDefault. Never secrets or the callback URL.",
+    properties: {
+      id: { type: "string" },
+      name: { type: "string" },
+      nameAr: { type: "string" },
+      logo: { type: "string", nullable: true },
+      type: { type: "string", enum: ["manual", "integration"] },
+      publicKey: { type: "string" },
+      integrationId: { type: "string" },
+      environment: { type: "string", enum: ["test", "live"] },
+      isDefault: { type: "boolean" },
+    },
+  };
+  schemas.SubscribePaymentResponse = {
+    type: "object",
+    required: ["paymentId", "status", "amount", "paymentMethod", "receipt", "subscription"],
+    properties: {
+      paymentId: { type: "string" },
+      status: { type: "string", enum: ["pending", "processing"] },
+      amount: { type: "number", multipleOf: 0.01 },
+      paymentMethod: {
+        type: "object",
+        required: ["id", "name", "type"],
+        properties: { id: { type: "string" }, name: { type: "string" }, type: { type: "string", enum: ["manual", "integration"] } },
+      },
+      receipt: { type: "string", nullable: true, description: "Image URL (manual only)" },
+      subscription: { type: "object", nullable: true, description: "Always null: the plan starts on approval or on the verified callback" },
+      checkout: {
+        type: "object",
+        description: "Additive, integration only: what the app needs to open the gateway checkout",
+        properties: {
+          paymentMethodId: { type: "string" },
+          publicKey: { type: "string" },
+          integrationId: { type: "string" },
+          environment: { type: "string", enum: ["test", "live"] },
+          clientSecret: { type: "string" },
+          checkoutUrl: { type: "string" },
+        },
+      },
+    },
+  };
+  schemas.ParentPayment = {
+    type: "object",
+    required: ["id", "parent", "parentPlan", "paymentMethod", "amount", "status", "receipt", "rejectReason", "createdAt", "decidedAt"],
+    properties: {
+      id: { type: "string" },
+      parent: { type: "object", properties: { id: { type: "string" }, name: { type: "string" }, phone: { type: "string" } } },
+      parentPlan: {
+        type: "object",
+        properties: { id: { type: "string", nullable: true }, name: { type: "string" }, nameAr: { type: "string" }, price: { type: "number" } },
+      },
+      paymentMethod: {
+        type: "object",
+        nullable: true,
+        properties: { id: { type: "string" }, name: { type: "string" }, nameAr: { type: "string" }, type: { type: "string", enum: ["manual", "integration"] } },
+      },
+      amount: { type: "number", multipleOf: 0.01 },
+      status: { type: "string", enum: ["pending", "approved", "rejected", "processing", "paid", "failed", "refunded"] },
+      receipt: { type: "string", nullable: true, description: "Image URL; null for integration payments" },
+      rejectReason: { type: "string", nullable: true },
+      createdAt: { type: "string", format: "date-time" },
+      decidedAt: { type: "string", format: "date-time", nullable: true },
+    },
+  };
+
+  const methodExample = {
+    id: "pm-card",
+    name: "Card gateway",
+    nameAr: "بوابة البطاقات",
+    logo: null,
+    type: "integration",
+    isActive: true,
+    isDefault: true,
+    environment: "test",
+    publicKey: "egy_pk_test_xxx",
+    integrationId: "5966344",
+    callbackUrl: "https://api.kidsero.com/api/payments/callback",
+    hasSecretKey: true,
+    hasHmac: true,
+    hasApiKey: true,
+    redirectionUrl: "https://app.kidsero.com/payment-done",
+    createdAt: "2026-12-09T09:00:00Z",
+    updatedAt: "2026-12-09T09:00:00Z",
+  };
+  const parentPaymentExample = {
+    id: "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11",
+    parent: { id: "pr1", name: "Hassan", phone: "+201222222222" },
+    parentPlan: { id: "pp1", name: "Pro", nameAr: "برو", price: 100 },
+    paymentMethod: { id: "pm-manual", name: "Bank transfer", nameAr: "تحويل بنكي", type: "manual" },
+    amount: 100,
+    status: "pending",
+    receipt: "https://api.kidsero.com/uploads/receipts/r.png",
+    rejectReason: null,
+    createdAt: "2026-12-09T09:00:00Z",
+    decidedAt: null,
+  };
+
+  Object.assign(paths, {
+    ...buildCrudPaths({
+      basePath: "/api/superadmin/payment-methods",
+      tag: "Super Admin / Payment Methods",
+      resourceName: "payment method",
+      schemaRef: "PaymentMethod",
+      example: methodExample,
+      extraListParams: [
+        queryParam("type", { type: "string", enum: ["manual", "integration"] }, "Filter by type"),
+        queryParam("isActive", { type: "string", enum: ["true", "false"] }, "Filter by active flag"),
+      ],
+      createBodySchema: {
+        oneOf: [
           {
             type: "object",
-            required: ["type", "obj"],
-            properties: { type: { type: "string", example: "TRANSACTION" }, obj: { type: "object", additionalProperties: true } },
+            title: "manual",
+            required: ["name", "nameAr", "type", "isActive"],
+            additionalProperties: false,
+            description: "Any gateway key (secretKey, publicKey, integrationId, hmac, callbackUrl, environment, isDefault, apiKey, redirectionUrl) → 400 on that field",
+            properties: { ...baseProps, type: { type: "string", enum: ["manual"] } },
           },
-          { type: "TRANSACTION", obj: { id: 192036465, success: true, pending: false, amount_cents: 10000, currency: "EGP", order: { id: 217503754, merchant_order_id: paymentExample.id } } }
+          {
+            type: "object",
+            title: "integration",
+            required: ["name", "nameAr", "type", "isActive", "environment", "isDefault", "secretKey", "publicKey", "integrationId", "hmac", "callbackUrl"],
+            description: "apiKey and redirectionUrl are optional extensions.",
+            additionalProperties: false,
+            properties: { ...baseProps, type: { type: "string", enum: ["integration"] }, ...gatewayProps },
+          },
+        ],
+      },
+      createExample: {
+        name: "Card gateway",
+        nameAr: "بوابة البطاقات",
+        type: "integration",
+        isActive: true,
+        isDefault: true,
+        environment: "test",
+        logo: null,
+        secretKey: "egy_sk_test_xxx",
+        publicKey: "egy_pk_test_xxx",
+        integrationId: "5966344",
+        hmac: "XXXXXXXX",
+        callbackUrl: "https://api.kidsero.com/api/payments/callback",
+        apiKey: "ZXlKaGJHY2lPaUpJVXpVeE1pSXNJblI1Y0NJNklrcFhWQ0o5...",
+        redirectionUrl: "https://app.kidsero.com/payment-done",
+      },
+      updateBodySchema: {
+        type: "object",
+        additionalProperties: false,
+        description: "Partial. type cannot change (400). secretKey/hmac omitted or \"\" keep the stored value. Gateway keys on a manual method → 400. DELETE → 409 while a pending or processing payment uses the method.",
+        properties: { ...baseProps, type: { type: "string", enum: ["manual", "integration"] }, ...gatewayProps },
+      },
+      updateExample: { isDefault: true, secretKey: "" },
+    }),
+    "/api/superadmin/parent-payments": {
+      get: {
+        tags: ["Super Admin / Parent Payments"],
+        summary: "Parent plan payments (contract v1.4 §11.5)",
+        description: "Subscription payments only (wallet charges are not listed). Permission parent_payments view.",
+        parameters: [
+          ...paginationQueryParams,
+          queryParam("status", { type: "string", enum: ["pending", "approved", "rejected", "processing", "paid", "failed", "refunded"] }, "Filter by status"),
+          queryParam("type", { type: "string", enum: ["manual", "integration"] }, "Filter by payment method type"),
+        ],
+        responses: {
+          ...okResponse(paginated("ParentPayment", parentPaymentExample)),
+          ...errorResponses([400, 401, 403]),
+        },
+      },
+    },
+    "/api/superadmin/parent-payments/{id}/approve": {
+      post: {
+        tags: ["Super Admin / Parent Payments"],
+        summary: "Approve a manual payment: the subscription starts today",
+        description: "Pending manual payments only, else 409. Also creates a paymentApproved parent notification and push (extension, same transaction). One transaction: approved + subscription (startDate = today in APP_TIMEZONE, endDate = startDate + durationDays, plan snapshot from the payment). 409 when the parent already has an active subscription (the payment stays pending). Permission parent_payments update.",
+        parameters: [pathParam("id")],
+        responses: {
+          ...okResponse(envelope(ref("ParentPayment"), { ...parentPaymentExample, status: "approved", decidedAt: "2026-12-09T10:00:00Z" })),
+          ...errorResponses([401, 403, 404, 409]),
+        },
+      },
+    },
+    "/api/superadmin/parent-payments/{id}/reject": {
+      post: {
+        tags: ["Super Admin / Parent Payments"],
+        summary: "Reject a manual payment",
+        description: "Pending manual payments only, else 409. No subscription. Also creates a paymentRejected parent notification and push (extension, same transaction). Permission parent_payments update.",
+        parameters: [pathParam("id")],
+        requestBody: jsonBody(
+          { type: "object", required: ["reason"], additionalProperties: false, properties: { reason: { type: "string", minLength: 1, maxLength: 1000 } } },
+          { reason: "Receipt is unreadable" }
         ),
         responses: {
-          ...okResponse(envelope({ type: "object", properties: { outcome: { type: "string" } } }, { outcome: "paid" })),
-          ...errorResponses([400, 401, 413, 503]),
+          ...okResponse(envelope(ref("ParentPayment"), { ...parentPaymentExample, status: "rejected", rejectReason: "Receipt is unreadable", decidedAt: "2026-12-09T10:00:00Z" })),
+          ...errorResponses([400, 401, 403, 404, 409]),
+        },
+      },
+    },
+    "/api/parents/payment-methods": {
+      get: {
+        tags: ["Parent App / Subscriptions"],
+        summary: "Active payment methods (contract v1.4 §11.5)",
+        description: "Active methods only, the default first. Never secrets or the callback URL.",
+        responses: {
+          ...okResponse(
+            envelope({ type: "array", items: ref("ParentPaymentMethod") }, [
+              { id: "pm-card", name: "Card gateway", nameAr: "بوابة البطاقات", logo: null, type: "integration", publicKey: "egy_pk_test_xxx", integrationId: "5966344", environment: "test", isDefault: true },
+              { id: "pm-manual", name: "Bank transfer", nameAr: "تحويل بنكي", logo: null, type: "manual" },
+            ])
+          ),
+          ...errorResponses([401, 403]),
         },
       },
     },
@@ -3784,6 +4121,22 @@ const paths: JsonObject = {
   notif.properties.referenceId = { type: "string", nullable: true, description: "Transfer request id for transferRequest, else null" };
   notif.required.splice(notif.required.indexOf("createdAt"), 0, "referenceId");
   (examples.parentNotification as Record<string, unknown>).referenceId = null;
+
+  // Extension (v1.4 decisions): manual payment decisions notify the parent.
+  notif.properties.alertType = {
+    type: "string",
+    enum: ["driverComing", "arrived", "stopUpdated", "absent", "arrivedHome", "transferRequest", "paymentApproved", "paymentRejected"],
+    description:
+      "paymentApproved / paymentRejected are an extension (x-extension, docs/CONTRACT_EXTENSIONS.md): studentId, studentName, tripId and pickupPointId are null and referenceId is the payment id (read the reject reason from GET /api/parents/payments/{referenceId}).",
+  };
+  notif.properties.studentId = { type: "string", nullable: true, description: "null for paymentApproved / paymentRejected (extension)" };
+  notif.properties.studentName = { type: "string", nullable: true, description: "null for paymentApproved / paymentRejected (extension)" };
+  notif.properties.referenceId = {
+    type: "string",
+    nullable: true,
+    description: "Transfer request id for transferRequest, payment id for paymentApproved / paymentRejected (extension), else null",
+  };
+  (notif as Record<string, unknown>)["x-extension-values"] = ["paymentApproved", "paymentRejected"];
 
   // §9.6: GET /home gains attendanceStatus per trip.
   const homeTrip = schemas.ParentHomeTrip as { required: string[]; properties: Record<string, JsonObject> };
@@ -4926,7 +5279,9 @@ const openApiDoc: JsonObject = {
     { name: "Driver App" },
     { name: "Parent App" },
     { name: "Financial App", description: "Contract v1.3 Part 8: the financial department app (financialAuth)" },
-    { name: "Payments / Webhooks", description: "Public payment-provider callbacks (extension, not in contract v1.3)" },
+    { name: "Payments / Webhooks", description: "Public payment-gateway callback (contract v1.4 §11.5)" },
+    { name: "Super Admin / Payment Methods", description: "Contract v1.4 §11: manual and integration payment methods; gateway secrets are write-only" },
+    { name: "Super Admin / Parent Payments", description: "Contract v1.4 §11.5: parent plan payments, manual approval" },
   ],
   paths,
   components,

@@ -5,7 +5,10 @@
  *
  * child = the student's name; stop = the child's pickup point name
  * (pickupPointNameAr for ar, pickupPointName for en); organization = the
- * requesting organization of a transfer (nameAr for ar, name for en).
+ * requesting organization of a transfer (nameAr for ar, name for en);
+ * plan = the paid parent plan of a payment notification (planNameAr for ar).
+ * paymentRejected never carries the reason: the app reads it from
+ * GET /api/parents/payments/{referenceId}.
  */
 export type PushLanguage = "ar" | "en";
 export type VisibleAlertType =
@@ -13,12 +16,15 @@ export type VisibleAlertType =
   | "arrived"
   | "absent"
   | "arrivedHome"
-  | "transferRequest";
+  | "transferRequest"
+  | "paymentApproved"
+  | "paymentRejected";
 
 export interface PushTextContext {
   child: string;
   stop: string;
   organization: string;
+  plan: string;
 }
 
 export const PUSH_MESSAGES: Record<
@@ -46,6 +52,14 @@ export const PUSH_MESSAGES: Record<
       title: () => "طلب نقل",
       body: ({ child, organization }) => `تطلب ${organization} نقل ${child} إليها. افتح التطبيق للموافقة أو الرفض`,
     },
+    paymentApproved: {
+      title: () => "تم قبول الدفع",
+      body: ({ plan }) => `تم قبول دفعتك وبدأ اشتراكك في ${plan}`,
+    },
+    paymentRejected: {
+      title: () => "تم رفض الدفع",
+      body: ({ plan }) => `تم رفض دفعتك لاشتراك ${plan}. افتح التطبيق لمعرفة السبب`,
+    },
   },
   en: {
     driverComing: {
@@ -68,6 +82,14 @@ export const PUSH_MESSAGES: Record<
       title: () => "Transfer request",
       body: ({ child, organization }) =>
         `${organization} asked to transfer ${child}. Open the app to accept or reject`,
+    },
+    paymentApproved: {
+      title: () => "Payment approved",
+      body: ({ plan }) => `Your payment was approved and your ${plan} subscription has started`,
+    },
+    paymentRejected: {
+      title: () => "Payment rejected",
+      body: ({ plan }) => `Your payment for ${plan} was rejected. Open the app to see the reason`,
     },
   },
 };

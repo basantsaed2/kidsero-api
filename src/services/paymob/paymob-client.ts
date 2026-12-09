@@ -1,6 +1,3 @@
-import { env } from "../../config/env";
-import { PaymobSettings } from "../../config/payment-mode";
-
 /**
  * Paymob server API (extension, not in contract v1.3). Endpoints follow
  * Paymob's developer docs (read on 2026-12-08):
@@ -11,8 +8,27 @@ import { PaymobSettings } from "../../config/payment-mode";
  *   Response: id, client_secret, intention_order_id.
  * - Transaction inquiry: GET {base}/api/acceptance/transactions/{id} with a Bearer auth
  *   token from POST {base}/api/auth/tokens { api_key }.
+ * Credentials are passed on EVERY call (contract v1.4: they belong to the payment
+ * method in the database, decrypted in memory only by the caller); this adapter
+ * never reads the environment and never logs a credential or a response body.
  * Tests inject a fake client (setPaymobClient); they never call Paymob.
  */
+
+/** Gateway credentials of one integration method (plus platform URLs). */
+export interface PaymobIntentionCredentials {
+  baseUrl: string;
+  secretKey: string;
+  /** payment_methods of the intention: integration ids (numbers) or names. */
+  integrationIds: Array<number | string>;
+  notificationUrl: string;
+  redirectionUrl: string;
+}
+
+/** Transaction inquiry: auth token from the account API key. */
+export interface PaymobInquiryCredentials {
+  baseUrl: string;
+  apiKey: string;
+}
 
 export interface PaymobBilling {
   firstName: string;
@@ -50,8 +66,8 @@ export interface PaymobTransaction {
 }
 
 export interface PaymobClient {
-  createIntention(input: CreateIntentionInput): Promise<PaymobIntention>;
-  getTransaction(transactionId: string): Promise<PaymobTransaction>;
+  createIntention(credentials: PaymobIntentionCredentials, input: CreateIntentionInput): Promise<PaymobIntention>;
+  getTransaction(credentials: PaymobInquiryCredentials, transactionId: string): Promise<PaymobTransaction>;
 }
 
 export class PaymobApiError extends Error {
@@ -76,9 +92,9 @@ async function postJson(url: string, headers: Record<string, string>, body: unkn
   return { status: res.status, ok: res.ok, json };
 }
 
-export function createHttpPaymobClient(settings: PaymobSettings): PaymobClient {
+export function createHttpPaymobClient(): PaymobClient {
   return {
-    async createIntention(input) {
+    async createIntention(settings, input) {
       const { status, ok, json } = await postJson(
         `${settings.baseUrl}/v1/intention/`,
         { Authorization: `Token ${settings.secretKey}` },
@@ -95,7 +111,7 @@ export function createHttpPaymobClient(settings: PaymobSettings): PaymobClient {
           },
           special_reference: input.specialReference,
           notification_url: settings.notificationUrl,
-          redirection_url: settings.redirectionUrl,
+          ...(settings.redirectionUrl ? { redirection_url: settings.redirectionUrl } : {}),
         }
       );
       // Never log the response body: it contains the client secret.
@@ -109,7 +125,7 @@ export function createHttpPaymobClient(settings: PaymobSettings): PaymobClient {
       };
     },
 
-    async getTransaction(transactionId) {
+    async getTransaction(settings, transactionId) {
       const auth = await postJson(`${settings.baseUrl}/api/auth/tokens`, {}, { api_key: settings.apiKey });
       const token = auth.json && typeof auth.json.token === "string" ? auth.json.token : null;
       if (!auth.ok || !token) throw new PaymobApiError(`Paymob auth failed (HTTP ${auth.status})`, auth.status);
@@ -128,7 +144,7 @@ export function createHttpPaymobClient(settings: PaymobSettings): PaymobClient {
 let client: PaymobClient | null = null;
 
 export function getPaymobClient(): PaymobClient {
-  if (!client) client = createHttpPaymobClient(env.paymob);
+  if (!client) client = createHttpPaymobClient();
   return client;
 }
 

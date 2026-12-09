@@ -5,7 +5,9 @@
  *   trip_run id, as in the parent app), pickupPointId, referenceId, createdAt.
  *   A null value is sent as "" (transfer: tripId and pickupPointId; trip
  *   types: referenceId).
- * - driverComing / arrived / absent / arrivedHome / transferRequest: VISIBLE
+ * - driverComing / arrived / absent / arrivedHome / transferRequest /
+ *   paymentApproved / paymentRejected (extension; studentId "", referenceId =
+ *   the payment id): VISIBLE
  *   (title/body, default sound, Android high priority, APNs sound default).
  * - stopUpdated: DATA-ONLY silent update (Android high priority, APNs
  *   content-available 1, apns-push-type background, apns-priority 5).
@@ -19,8 +21,9 @@ export interface PushPayloadInput {
   language: PushLanguage | null | undefined;
   notificationId: string;
   alertType: ParentAlertType;
-  studentId: string;
-  studentName: string;
+  /** Null for a payment notification. */
+  studentId: string | null;
+  studentName: string | null;
   /** trip_run id; null for a transfer. */
   tripId: string | null;
   pickupPointId: string | null;
@@ -33,6 +36,9 @@ export interface PushPayloadInput {
   /** Requesting organization of a transfer. */
   organizationName?: string | null;
   organizationNameAr?: string | null;
+  /** Paid plan of a payment notification. */
+  planName?: string | null;
+  planNameAr?: string | null;
 }
 
 function localized(language: PushLanguage, en: string | null | undefined, ar: string | null | undefined) {
@@ -43,7 +49,7 @@ export function buildPushMessage(input: PushPayloadInput): Message {
   const data: Record<string, string> = {
     notificationId: input.notificationId,
     alertType: input.alertType,
-    studentId: input.studentId,
+    studentId: input.studentId ?? "",
     tripId: input.tripId ?? "",
     pickupPointId: input.pickupPointId ?? "",
     referenceId: input.referenceId ?? "",
@@ -64,9 +70,10 @@ export function buildPushMessage(input: PushPayloadInput): Message {
 
   const language: PushLanguage = input.language ?? DEFAULT_PUSH_LANGUAGE;
   const ctx = {
-    child: input.studentName,
+    child: input.studentName ?? "",
     stop: localized(language, input.childStopName, input.childStopNameAr),
     organization: localized(language, input.organizationName, input.organizationNameAr),
+    plan: localized(language, input.planName, input.planNameAr),
   };
   const text = PUSH_MESSAGES[language][input.alertType];
 

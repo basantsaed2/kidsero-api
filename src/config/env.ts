@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { z } from "zod";
-import { decidePaymentMode, PaymobSettings } from "./payment-mode";
+import { decidePaymentMode, decidePaymentSecretsKey } from "./payment-mode";
 
 const emptyToUndefined = (v: unknown) => (v === "" ? undefined : v);
 
@@ -21,22 +21,10 @@ const envSchema = z.object({
   FCM_DRY_RUN: z.preprocess(emptyToUndefined, z.enum(["true", "false"]).optional().default("false")),
   PUSH_WORKER_INTERVAL_MS: z.coerce.number().int().min(1000).default(30000),
   PUSH_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(3),
-  // ── Paymob payments (extension, not in contract v1.3). Never logged. ──
-  PAYMOB_BASE_URL: z.preprocess(emptyToUndefined, z.string().url().default("https://accept.paymob.com")),
-  /** Unified Checkout page (Egypt region in Paymob's docs). */
-  PAYMOB_CHECKOUT_URL: z.preprocess(emptyToUndefined, z.string().url().default("https://eg.checkout.paymob.com/")),
-  PAYMOB_SECRET_KEY: z.string().optional().default(""),
-  PAYMOB_PUBLIC_KEY: z.string().optional().default(""),
-  /** API key: used only to get an auth token for the transaction inquiry API. */
-  PAYMOB_API_KEY: z.string().optional().default(""),
-  PAYMOB_HMAC_SECRET: z.string().optional().default(""),
-  /** Comma-separated integration ids (numbers). */
-  PAYMOB_INTEGRATION_IDS: z.string().optional().default(""),
-  PAYMOB_NOTIFICATION_URL: z.string().optional().default(""),
-  PAYMOB_REDIRECTION_URL: z.string().optional().default(""),
-  /** Unset → enabled only when fully configured. */
-  PAYMOB_ENABLED: z.preprocess(emptyToUndefined, z.enum(["true", "false"]).optional()),
-  ALLOW_UNVERIFIED_PAYMENTS: z.preprocess(emptyToUndefined, z.enum(["true", "false"]).optional().default("false")),
+  // ── Payments. Every gateway setting lives on the payment method (database,
+  // secrets encrypted); only the encryption key is in the environment. ──
+  /** AES-256-GCM key for the payment method secrets: 32 bytes, base64. Required in production. */
+  PAYMENT_SECRETS_KEY: z.string().optional().default(""),
   // ── Socket.IO (contract v1.3 Phase 4). Only the in-memory adapter (one instance) exists. ──
   SOCKET_ADAPTER: z.preprocess(emptyToUndefined, z.string().trim().default("memory")),
 });
@@ -76,48 +64,24 @@ if (parsed.data.NODE_ENV === "production") {
   }
 }
 
-const integrationIdParts = parsed.data.PAYMOB_INTEGRATION_IDS.split(",")
-  .map((s) => s.trim())
-  .filter((s) => s.length > 0);
-const paymobIntegrationIds = integrationIdParts.map((s) => Number(s));
-if (paymobIntegrationIds.some((n) => !Number.isSafeInteger(n) || n <= 0)) {
-  console.error("PAYMOB_INTEGRATION_IDS must be a comma-separated list of positive integers.");
+const secretsKey = decidePaymentSecretsKey(parsed.data.NODE_ENV, parsed.data.PAYMENT_SECRETS_KEY);
+if (secretsKey.error) {
+  console.error(`Payment configuration refused: ${secretsKey.error}`);
   process.exit(1);
 }
+if (secretsKey.warning) console.warn(secretsKey.warning);
 
-const paymob: PaymobSettings = {
-  baseUrl: parsed.data.PAYMOB_BASE_URL.replace(/\/+$/, ""),
-  checkoutUrl: parsed.data.PAYMOB_CHECKOUT_URL,
-  secretKey: parsed.data.PAYMOB_SECRET_KEY.trim(),
-  publicKey: parsed.data.PAYMOB_PUBLIC_KEY.trim(),
-  apiKey: parsed.data.PAYMOB_API_KEY.trim(),
-  hmacSecret: parsed.data.PAYMOB_HMAC_SECRET.trim(),
-  integrationIds: paymobIntegrationIds,
-  notificationUrl: parsed.data.PAYMOB_NOTIFICATION_URL.trim(),
-  redirectionUrl: parsed.data.PAYMOB_REDIRECTION_URL.trim(),
-};
-
-const paymentDecision = decidePaymentMode({
-  nodeEnv: parsed.data.NODE_ENV,
-  paymobEnabled: parsed.data.PAYMOB_ENABLED === undefined ? undefined : parsed.data.PAYMOB_ENABLED === "true",
-  paymob,
-  allowUnverified: parsed.data.ALLOW_UNVERIFIED_PAYMENTS === "true",
-});
-if (paymentDecision.error || !paymentDecision.mode) {
-  console.error(`Payment configuration refused: ${paymentDecision.error ?? "unknown"}`);
-  process.exit(1);
-}
-if (paymentDecision.warning && parsed.data.NODE_ENV !== "test") {
-  console.warn(paymentDecision.warning);
-}
+const { PAYMENT_SECRETS_KEY: _rawSecretsKey, ...publicEnv } = parsed.data;
+void _rawSecretsKey;
 
 export const env = {
-  ...parsed.data,
+  ...publicEnv,
   BASE_URL: parsed.data.BASE_URL.replace(/\/+$/, ""),
   corsOrigins,
   fcmEnabledSetting:
     parsed.data.FCM_ENABLED === undefined ? ("auto" as const) : parsed.data.FCM_ENABLED === "true",
   fcmDryRun: parsed.data.FCM_DRY_RUN === "true",
-  paymob,
-  paymentMode: paymentDecision.mode,
+  paymentMode: decidePaymentMode(parsed.data.NODE_ENV),
+  /** Never log this object's secrets. */
+  paymentSecretsKey: secretsKey.key,
 };

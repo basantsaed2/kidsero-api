@@ -40,6 +40,14 @@ export const plansRepository = {
     });
   },
 
+  /** Contract v1.4 §10: id, name, nameAr only (no price, features or limits), unpaginated. */
+  findForSelect() {
+    return prisma.plan.findMany({
+      select: { id: true, name: true, nameAr: true },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+    });
+  },
+
   async isInUse(id: string): Promise<boolean> {
     const orgs = await prisma.organization.count({ where: { planId: id } });
     return orgs > 0;

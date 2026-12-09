@@ -1,17 +1,15 @@
-import { randomUUID } from "node:crypto";
 import { ParentSubscription, Prisma } from "@prisma/client";
-import { ConflictError, NotFoundError } from "../../core/errors/app-error";
 import { moneyToNumber } from "../../core/utils/money";
 import { prisma } from "../../prisma/client";
-import { addDays, getTodayDate } from "../trips/trip-dates";
-import { getPaymentVerifier } from "../payments/payment-verifier";
-import { parentPlansRepository } from "../parent-plans/parent-plans.repository";
+import { getTodayDate } from "../trips/trip-dates";
 import { ProFeature, subscriptionsRepository } from "./subscriptions.repository";
-import { SubscribeInput } from "./subscriptions.schema";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
-/** Contract v1.3 §9.1 subscription object. paymentReference = the payments.id. */
+/**
+ * Subscription object (contract v1.3 §9.1). Since v1.4 §11.5 paymentReference is
+ * removed from every response: the payment id is the reference (kept internally).
+ */
 export function formatSubscription(s: ParentSubscription) {
   return {
     id: s.id,
@@ -19,7 +17,6 @@ export function formatSubscription(s: ParentSubscription) {
     planName: s.planName,
     planNameAr: s.planNameAr,
     price: moneyToNumber(s.price),
-    paymentReference: s.paymentId,
     status: s.status,
     includesFinancial: s.includesFinancial,
     includesTracking: s.includesTracking,
@@ -58,52 +55,4 @@ export const subscriptionsService = {
     return subscriptionsRepository.anyLinkedParentHasFeature(studentId, feature, getTodayDate(), db);
   },
 
-  /**
-   * POST /api/parents/subscribe (contract v1.3 §9.1).
-   * One transaction: lock the parent row, 409 if a subscription is active,
-   * verify and claim the payment (conditional update), create the snapshot.
-   */
-  async subscribe(parentId: string, input: SubscribeInput) {
-    const plan = await parentPlansRepository.findById(input.parentPlanId);
-    if (!plan || plan.status !== "active") throw new NotFoundError("Parent plan not found");
-
-    const verifier = getPaymentVerifier();
-
-    const created = await prisma.$transaction(async (tx) => {
-      await subscriptionsRepository.lockParent(tx, parentId);
-
-      const today = getTodayDate();
-      const active = await subscriptionsRepository.findActive(parentId, today, tx);
-      if (active) throw new ConflictError("You already have an active subscription");
-
-      const subscriptionId = randomUUID();
-      const payment = await verifier.verifyAndClaim(tx, {
-        reference: input.paymentReference,
-        parentId,
-        purpose: "subscription",
-        amount: plan.price,
-        parentPlanId: plan.id,
-        studentId: null,
-        claimedRef: subscriptionId,
-      });
-
-      return subscriptionsRepository.create(tx, {
-        id: subscriptionId,
-        parentId,
-        parentPlanId: plan.id,
-        paymentId: payment.paymentId,
-        planName: plan.name,
-        planNameAr: plan.nameAr,
-        price: plan.price,
-        durationDays: plan.durationDays,
-        includesFinancial: plan.includesFinancial,
-        includesTracking: plan.includesTracking,
-        status: "active",
-        startDate: today,
-        endDate: addDays(today, plan.durationDays),
-      });
-    });
-
-    return formatSubscription(created);
-  },
 };

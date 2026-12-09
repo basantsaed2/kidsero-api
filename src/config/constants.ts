@@ -33,6 +33,9 @@ export const SUPERADMIN_PERMISSIONS: readonly PermissionDefinition[] = [
   { name: "parent_plans", nameAr: "باقات أولياء الأمور", actions: PERMISSION_ACTIONS },
   // Contract v1.3 §5.4 (approve / reject = update).
   { name: "payouts", nameAr: "طلبات السحب", actions: ["view", "update"] },
+  // Contract v1.4 §11 (provisional names): payment methods CRUD; parent payments view + approve/reject (update).
+  { name: "payment_methods", nameAr: "طرق الدفع", actions: PERMISSION_ACTIONS },
+  { name: "parent_payments", nameAr: "مدفوعات أولياء الأمور", actions: ["view", "update"] },
 ];
 
 export const ORGANIZATION_PERMISSIONS: readonly PermissionDefinition[] = [
@@ -53,3 +56,11 @@ export const ORGANIZATION_PERMISSIONS: readonly PermissionDefinition[] = [
   { name: "financial_departments", nameAr: "الأقسام المالية", actions: PERMISSION_ACTIONS },
   { name: "payouts", nameAr: "طلبات السحب", actions: ["view", "create"] },
 ];
+
+/**
+ * Paymob hosts. Constants on purpose: the server never calls a host supplied by
+ * an admin (the payment method only holds credentials, never a base URL).
+ */
+export const PAYMOB_API_ORIGIN = "https://accept.paymob.com";
+/** Unified Checkout page (Egypt region in Paymob's docs). */
+export const PAYMOB_UNIFIED_CHECKOUT_PAGE = "https://eg.checkout.paymob.com/";

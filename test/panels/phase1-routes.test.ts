@@ -7,6 +7,7 @@ import app from "../../src/app";
 import { env } from "../../src/config/env";
 import { prisma } from "../../src/prisma/client";
 import { computePaymobProcessedHmac } from "../../src/services/paymob/paymob-hmac";
+import { GATEWAY_HMAC, integrationMethodRow, manualMethodRow } from "../helpers/payment-fixtures";
 
 /**
  * HTTP-level checks of the Phase 1 routes through the real Express app
@@ -25,7 +26,7 @@ const orgToken = sign({ sub: "org-1", panel: "organization", organizationId: "or
 describe("Phase 1 routes over HTTP", () => {
   let server: Server;
   let base: string;
-  const stubbed = ["revokedToken", "parent", "admin", "organization", "parentSubscription", "parentPlan", "payment"] as const;
+  const stubbed = ["revokedToken", "parent", "admin", "organization", "parentSubscription", "parentPlan", "payment", "paymentMethod", "plan"] as const;
   const originals: Record<string, unknown> = {};
   let superPermissions: Array<{ resource: string; actions: string[] }> = [];
 
@@ -38,6 +39,16 @@ describe("Phase 1 routes over HTTP", () => {
     def("organization", { findUnique: async () => ({ id: "org-1", status: "active" }) });
     def("parentSubscription", { findFirst: async () => null, count: async () => 0 });
     def("parentPlan", { findMany: async () => [], count: async () => 0 });
+    def("paymentMethod", {
+      findMany: async () => [manualMethodRow(), integrationMethodRow()],
+      count: async () => 2,
+      findUnique: async ({ where }: { where: { id: string } }) => (where.id === "pm-card" ? integrationMethodRow() : null),
+    });
+    def("payment", { findMany: async () => [], count: async () => 0, findUnique: async () => null, findFirst: async () => null, updateMany: async () => ({ count: 1 }) });
+    def("plan", {
+      findMany: async () => [{ id: "pl1", name: "Basic", nameAr: "أساسي" }],
+      findUnique: async () => null,
+    });
     server = app.listen(0);
     await new Promise((r) => server.once("listening", r));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -73,11 +84,11 @@ describe("Phase 1 routes over HTTP", () => {
   });
 
   it("panel isolation: other tokens get 403 on the new parent routes, parents get 403 on super admin routes", async () => {
-    for (const path of ["/api/parents/subscription", "/api/parents/parent-plans", "/api/parents/payments/x"]) {
+    for (const path of ["/api/parents/subscription", "/api/parents/parent-plans", "/api/parents/payments/x", "/api/parents/payment-methods"]) {
       assert.equal((await req("GET", path, { token: superToken })).status, 403, path);
       assert.equal((await req("GET", path, { token: orgToken })).status, 403, path);
     }
-    for (const path of ["/api/superadmin/parent-plans", "/api/superadmin/parents"]) {
+    for (const path of ["/api/superadmin/parent-plans", "/api/superadmin/parents", "/api/superadmin/payment-methods", "/api/superadmin/parent-payments", "/api/superadmin/plan/select"]) {
       assert.equal((await req("GET", path, { token: parentToken })).status, 403, path);
       assert.equal((await req("GET", path, { token: orgToken })).status, 403, path);
     }
@@ -105,27 +116,64 @@ describe("Phase 1 routes over HTTP", () => {
     );
   });
 
-  it("public Paymob callback: no auth, invalid HMAC → 401, valid → handled, body over 64kb → 413", async () => {
-    const saved = { mode: env.paymentMode, secret: env.paymob.hmacSecret };
-    (env as { paymentMode: string }).paymentMode = "paymob";
-    env.paymob.hmacSecret = "http-test-secret";
-    try {
-      const obj = { id: 1, amount_cents: 100, currency: "EGP", success: false, pending: false, order: { id: 1, merchant_order_id: "none" } };
-      const bad = await req("POST", "/api/payments/paymob/processed?hmac=deadbeef", { body: { type: "TRANSACTION", obj } });
-      assert.equal(bad.status, 401);
-      // valid signature, declined transaction → 200 without touching any payment
-      Object.defineProperty(prisma, "payment", {
-        configurable: true,
-        value: { findUnique: async () => null, findFirst: async () => null },
-      });
-      const hmac = computePaymobProcessedHmac(obj, "http-test-secret");
-      const good = await req("POST", `/api/payments/paymob/processed?hmac=${hmac}`, { body: { type: "TRANSACTION", obj } });
-      assert.equal(good.status, 200);
-      const big = await req("POST", "/api/payments/paymob/processed?hmac=x", { raw: JSON.stringify({ pad: "x".repeat(70 * 1024) }) });
-      assert.equal(big.status, 413);
-    } finally {
-      (env as { paymentMode: string }).paymentMode = saved.mode;
-      env.paymob.hmacSecret = saved.secret;
+  it("v1.4 routes: plan/select before /:id, payment-methods and parent-payments permissions, parents never see secrets", async () => {
+    // Decided: plan/select needs plans view; an organizations-only role gets 403.
+    superPermissions = [{ resource: "organizations", actions: ["view", "create", "update"] }];
+    assert.equal((await req("GET", "/api/superadmin/plan/select", { token: superToken })).status, 403);
+    superPermissions = [{ resource: "plans", actions: ["view"] }];
+    const sel = await req("GET", "/api/superadmin/plan/select", { token: superToken });
+    assert.equal(sel.status, 200);
+    assert.deepEqual(sel.body.data, [{ id: "pl1", name: "Basic", nameAr: "أساسي" }]);
+    assert.equal((await req("GET", "/api/superadmin/payment-methods", { token: superToken })).status, 403);
+    assert.equal((await req("GET", "/api/superadmin/parent-payments", { token: superToken })).status, 403);
+
+    superPermissions = [{ resource: "payment_methods", actions: ["view"] }, { resource: "parent_payments", actions: ["view"] }];
+    const list = await req("GET", "/api/superadmin/payment-methods", { token: superToken });
+    assert.equal(list.status, 200);
+    const text = JSON.stringify(list.body);
+    assert.ok(text.includes('"hasSecretKey":true') && !text.includes("secretKeyEncrypted") && !text.includes("hmacEncrypted"));
+    assert.equal((await req("POST", "/api/superadmin/payment-methods", { token: superToken, body: {} })).status, 403);
+    assert.equal((await req("GET", "/api/superadmin/parent-payments", { token: superToken })).status, 200);
+    assert.equal((await req("POST", "/api/superadmin/parent-payments/x/approve", { token: superToken })).status, 403);
+    superPermissions = [{ resource: "parent_payments", actions: ["update"] }];
+    assert.equal((await req("POST", "/api/superadmin/parent-payments/x/reject", { token: superToken, body: {} })).status, 400, "reason required");
+
+    const parentList = await req("GET", "/api/parents/payment-methods", { token: parentToken });
+    assert.equal(parentList.status, 200);
+    const ptext = JSON.stringify(parentList.body);
+    for (const k of ["secretKey", "hmac", "callbackUrl", "hasSecretKey"]) assert.ok(!ptext.includes(k), k);
+  });
+
+  it("validation runs before the service on the v1.4 bodies (400)", async () => {
+    assert.equal((await req("POST", "/api/parents/subscribe", { token: parentToken, body: { parentPlanId: "pp1", paymentReference: "x" } })).status, 400);
+    superPermissions = [{ resource: "payment_methods", actions: ["create"] }];
+    const r = await req("POST", "/api/superadmin/payment-methods", { token: superToken, body: { name: "a", nameAr: "a", type: "manual", isActive: true, secretKey: "x" } });
+    assert.equal(r.status, 400);
+    assert.equal(r.body.errors[0].field, "secretKey");
+    assert.ok(!JSON.stringify(r.body).includes('"x"'), "the secret value is never echoed");
+  });
+
+  it("public callback: /callback and the /paymob/processed alias, no auth, invalid → 400 {message, errors}, valid → 200, body over 64kb → 413", async () => {
+    const obj = { id: 1, amount_cents: 100, currency: "EGP", success: false, pending: false, order: { id: 1, merchant_order_id: "pay-x" } };
+    for (const path of ["/api/payments/callback", "/api/payments/paymob/processed"]) {
+      const bad = await req("POST", `${path}?hmac=deadbeef`, { body: { type: "TRANSACTION", obj } });
+      assert.equal(bad.status, 400, path);
+      assert.deepEqual(bad.body.errors, []);
+      assert.equal(typeof bad.body.message, "string");
     }
+    Object.defineProperty(prisma, "payment", {
+      configurable: true,
+      value: {
+        findUnique: async () => ({ id: "pay-x", parentId: "par-1", purpose: "subscription", status: "processing", paymentMethodId: "pm-card", paymobTransactionId: null }),
+        findFirst: async () => null,
+        updateMany: async () => ({ count: 1 }),
+      },
+    });
+    const hmac = computePaymobProcessedHmac(obj, GATEWAY_HMAC);
+    const good = await req("POST", `/api/payments/callback?hmac=${hmac}`, { body: { type: "TRANSACTION", obj } });
+    assert.equal(good.status, 200);
+    assert.equal(good.body.data.outcome, "failed");
+    const big = await req("POST", "/api/payments/callback?hmac=x", { raw: JSON.stringify({ pad: "x".repeat(70 * 1024) }) });
+    assert.equal(big.status, 413);
   });
 });

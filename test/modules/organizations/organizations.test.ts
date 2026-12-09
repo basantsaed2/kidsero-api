@@ -17,6 +17,7 @@ import { authService } from "../../../src/modules/auth/auth.service";
 import { authRepository } from "../../../src/modules/auth/auth.repository";
 import { organizationsService } from "../../../src/modules/organizations/organizations.service";
 import { organizationsRepository } from "../../../src/modules/organizations/organizations.repository";
+import { createOrganizationSchema, updateOrganizationSchema } from "../../../src/modules/organizations/organizations.schema";
 
 const TINY_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -68,6 +69,7 @@ describe("Phase 6: Organizations", () => {
           cityId: "c1",
           countryId: "ctr1",
           orgTypeId: "t1",
+          planId: "p1",
           orgCollectCash: true,
           status: "active",
         }),
@@ -95,6 +97,7 @@ describe("Phase 6: Organizations", () => {
           cityId: "c1",
           countryId: "ctr1",
           orgTypeId: "t1",
+          planId: "p1",
           orgCollectCash: true,
           status: "active",
         }),
@@ -226,5 +229,29 @@ describe("Phase 6: Organizations", () => {
     };
     await authenticate(req, {} as Response, next);
     assert.ok(caught instanceof UnauthorizedError && caught.statusCode === 401);
+  });
+
+  it("v1.4 §10: planId is required on create (missing/empty → 400 planId), unknown → 400 planId; PUT planId optional, null → 400", async () => {
+    const body = {
+      name: "S", nameAr: "S", email: "a@b.com", phone: "1", address: "a", addressAr: "a", password: "password123",
+      cityId: "c1", countryId: "ctr1", orgTypeId: "t1", planId: "p1", orgCollectCash: true, status: "active",
+    };
+    const fieldsOf = (r: { success: boolean; error?: { issues: Array<{ path: PropertyKey[] }> } }) => (r.success ? [] : r.error!.issues.map((i) => i.path.join(".")));
+    assert.ok(createOrganizationSchema.safeParse(body).success);
+    const { planId: _p, ...missing } = body;
+    assert.deepEqual(fieldsOf(createOrganizationSchema.safeParse(missing)), ["planId"]);
+    assert.deepEqual(fieldsOf(createOrganizationSchema.safeParse({ ...body, planId: " " })), ["planId"]);
+    assert.deepEqual(fieldsOf(createOrganizationSchema.safeParse({ ...body, planId: null })), ["planId"]);
+    assert.ok(updateOrganizationSchema.safeParse({ name: "x" }).success);
+    assert.deepEqual(fieldsOf(updateOrganizationSchema.safeParse({ planId: null })), ["planId"]);
+
+    organizationsRepository.findEmailConflict = async () => false;
+    organizationsRepository.findCityWithCountry = (async () => ({ id: "c1", countryId: "ctr1" })) as unknown as typeof organizationsRepository.findCityWithCountry;
+    organizationsRepository.orgTypeExists = (async () => true) as unknown as typeof organizationsRepository.orgTypeExists;
+    organizationsRepository.planExists = (async () => null) as unknown as typeof organizationsRepository.planExists;
+    await assert.rejects(
+      () => organizationsService.create({ ...body, status: "active" as const }),
+      (err: unknown) => err instanceof BadRequestError && err.errors.some((e) => e.field === "planId")
+    );
   });
 });

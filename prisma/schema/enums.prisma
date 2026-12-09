@@ -55,6 +55,8 @@ enum ParentAlertType {
   absent
   arrivedHome
   transferRequest
+  paymentApproved
+  paymentRejected
 }
 
 enum DriverType {
@@ -105,12 +107,29 @@ enum PaymentPurpose {
   wallet
 }
 
-/// Paymob payment status (extension, not in contract v1.3).
+/// Payment status. v1.4 §11.5: manual payments pending → approved | rejected;
+/// integration payments processing → paid | failed (refunded: Paymob refund/void).
+/// pending is also the status of rows created before v1.4.
 enum PaymentStatus {
   pending
+  approved
+  rejected
+  processing
   paid
   failed
   refunded
+}
+
+/// Payment method type (contract v1.4 §11).
+enum PaymentMethodType {
+  manual
+  integration
+}
+
+/// Gateway environment of an integration method (contract v1.4 §11.3).
+enum PaymentEnvironment {
+  test
+  live
 }
 
 // ── Contract v1.3 Phase 2: attendance and transfers ─────────────────────────

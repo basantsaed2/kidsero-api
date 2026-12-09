@@ -1,3 +1,5 @@
+*Version 1.4 is added at the end of this document. Creating an organization now requires a school plan. Parent plan payment no longer uses paymentReference. It uses a manual receipt or a gateway integration.*
+
 *Version 1.3 is added at the end of this document. Three rules in the earlier pages are replaced: a student who already belongs to a school moves only after the parent accepts, a morning stop cannot be left before the boarding list is sent, and an afternoon trip starts with the list of students the driver is taking home.*
 
 This contract is final. All decisions taken in the meeting are listed at the end.
@@ -2424,3 +2426,212 @@ referenceId is added to every notification object. For a transfer it is the tran
 30. **Afternoon start list** is the students the driver is taking home. POST /trip/students/arrived-home marks who arrived home. Ending the trip does not wait for that mark.
 
 31. **School transfer** of a student who already has an organization waits for a linked parent to accept or reject. A student with no organization is added immediately. A student with no linked parent cannot be transferred.
+
+# KIDSERO API CONTRACT (v1.4)
+
+Version 1.4 assigns a school plan when an organization is created, and adds payment methods for parent plans. Everything in v1.2 and v1.3 still applies, except the subscribe call in 9.1. paymentReference is no longer sent. Section 11.3 replaces it.
+
+## 10. Organization plan
+
+The plans here are the school plans in section 1.8 (/plan), not the parent plans in section 5.3.
+
+### GET \`/plan/select\`
+
+Used by the add-organization and edit-organization screens. It does not return the full plan.
+
+Query: none. Only plans with status implied active are returned. Plans in this API have no status field today, so every plan is returned. The list is not paginated.
+
+> {  
+> "message": "success",  
+> "data": \[  
+> { "id": "pl1", "name": "Basic", "nameAr": "الأساسية" }  
+> \]  
+> }
+
+The only keys are id, name, and nameAr. Price, features, and limits are not included.
+
+### Create and edit
+
+POST /organization requires planId. PUT /organization/{id} may send planId to set the plan on an organization that has none, or to change the current plan.
+
+| **Key** | **Type** | **Required**                      |
+|---------|----------|-----------------------------------|
+| planId  | string   | yes on create, optional on update |
+
+planId must be an id from GET /plan/select. An unknown id returns **400**.
+
+The organization response adds:
+
+> "planId": "pl1",  
+> "planName": "Basic",  
+> "planNameAr": "الأساسية"
+
+On an organization created before this version, these three are null until a plan is saved with PUT /organization/{id}.
+
+Deleting a plan that is still assigned to an organization returns **409**.
+
+## 11. Payment methods (\`/api/superadmin\`)
+
+A payment method is how a parent pays for a parent plan. type is manual or integration.
+
+### 11.1 Shared fields
+
+| **Key**  | **Manual**          | **Integration**     | **Response** |
+|----------|---------------------|---------------------|--------------|
+| name     | required            | required            | returned     |
+| nameAr   | required            | required            | returned     |
+| logo     | optional FileUpload | optional FileUpload | URL or null  |
+| type     | manual              | integration         | returned     |
+| isActive | required boolean    | required boolean    | returned     |
+
+Parents only see methods with isActive true.
+
+type cannot be changed on PUT. Create a new method instead. A change attempt returns **400**.
+
+### 11.2 Manual method
+
+No gateway fields. Sending secretKey, publicKey, integrationId, hmac, callbackUrl, environment, or isDefault returns **400**.
+
+> {  
+> "name": "Bank transfer",  
+> "nameAr": "تحويل بنكي",  
+> "type": "manual",  
+> "isActive": true,  
+> "logo": null  
+> }
+
+The parent pays outside the app, uploads a receipt, and the super admin approves or rejects it. See 11.5.
+
+### 11.3 Integration method
+
+These fields match the gateway screen. All of them are required when type is integration.
+
+| **Key**       | **Type**     | **Notes**                                                                                          |
+|---------------|--------------|----------------------------------------------------------------------------------------------------|
+| environment   | test or live | The screen value TEST is test. LIVE is live.                                                       |
+| isActive      | boolean      | Inactive methods are hidden from parents                                                           |
+| isDefault     | boolean      | Only one integration method can be the default. Saving true clears isDefault on every other method |
+| secretKey     | string       | Write-only. Never returned after save                                                              |
+| publicKey     | string       | Returned to the parent app so it can start the payment                                             |
+| integrationId | string       | Gateway integration id                                                                             |
+| hmac          | string       | Write-only. The server uses it to verify the gateway callback                                      |
+| callbackUrl   | string       | Absolute URL the gateway calls with the payment result                                             |
+
+> {  
+> "name": "Card gateway",  
+> "nameAr": "بوابة البطاقات",  
+> "type": "integration",  
+> "isActive": true,  
+> "isDefault": true,  
+> "environment": "test",  
+> "logo": null,  
+> "secretKey": "stored-on-the-server",  
+> "publicKey": "pk_test_example",  
+> "integrationId": "5966344",  
+> "hmac": "stored-on-the-server",  
+> "callbackUrl": "https://api.kidsero.com/api/payments/callback"  
+> }
+
+GET and the response after POST or PUT never include secretKey or hmac. They include hasSecretKey and hasHmac as booleans. PUT without secretKey keeps the stored secret. The same rule applies to hmac. Sending an empty string clears nothing; omit the key to keep the old value.
+
+isDefault is false for every manual method.
+
+### 11.4 CRUD
+
+| **Method** | **Path**              | **Behavior**                                       |
+|------------|-----------------------|----------------------------------------------------|
+| GET        | /payment-methods      | Paginated list. Query: page, limit, type, isActive |
+| GET        | /payment-methods/{id} | One method, without secrets                        |
+| POST       | /payment-methods      | Create. HTTP 201                                   |
+| PUT        | /payment-methods/{id} | Update. Logo follows section 0.6                   |
+| DELETE     | /payment-methods/{id} | **409** if a payment in pending still uses it      |
+
+### 11.5 Parent payment and approval
+
+This replaces POST /subscribe in section 9.1.
+
+### GET \`/payment-methods\` on \`/api/parents\`
+
+Active methods only. No pagination.
+
+Manual item: id, name, nameAr, logo, type.
+
+Integration item: those keys plus publicKey, integrationId, environment, and isDefault.
+
+secretKey, hmac, and callbackUrl are never in this response.
+
+### POST \`/subscribe\` on \`/api/parents\`
+
+> {  
+> "parentPlanId": "pp1",  
+> "paymentMethodId": "pm1",  
+> "receipt": null  
+> }
+
+| **Rule**                                         | **Result**                                  |
+|--------------------------------------------------|---------------------------------------------|
+| paymentMethodId is missing, inactive, or unknown | 400                                         |
+| Method is manual and receipt is missing          | 400\. receipt is a FileUpload (section 0.6) |
+| Method is integration and receipt is sent        | 400                                         |
+| Parent already has an active subscription        | 409                                         |
+| Plan is missing or inactive                      | 404                                         |
+
+**Manual.** The response payment status is pending. The plan does not start. The receipt is stored as a URL.
+
+**Integration.** The response payment status is processing. The plan does not start yet. The parent app uses publicKey, integrationId, and environment to open the gateway. The gateway then calls callbackUrl.
+
+Callback body is the gateway's own payload. The server checks it with the stored HMAC. A valid success sets the payment to paid and starts the subscription: startDate is that day, endDate is startDate plus durationDays. A valid failure sets the payment to failed and does not start a subscription. An invalid HMAC returns **400** and does not change the payment.
+
+The callback route is public. It does not use the parent token. It is the callbackUrl saved on that integration method.
+
+Subscribe response data:
+
+> {  
+> "paymentId": "pay1",  
+> "status": "pending",  
+> "amount": 100,  
+> "paymentMethod": { "id": "pm1", "name": "Bank transfer", "type": "manual" },  
+> "receipt": "https://cdn.kidsero.com/storage/receipts/pay1.jpg",  
+> "subscription": null  
+> }
+
+subscription is null until the plan starts. After an approved manual payment or a successful callback, it is the subscription object from section 9.1, with paymentReference removed. The payment id is the reference.
+
+### GET \`/parent-payments\` on \`/api/superadmin\`
+
+Query: page, limit, status (pending, approved, rejected, processing, paid, failed), type (manual, integration).
+
+> {  
+> "id": "pay1",  
+> "status": "pending",  
+> "amount": 100,  
+> "receipt": "https://cdn.kidsero.com/storage/receipts/pay1.jpg",  
+> "createdAt": "2026-12-08T14:00:00Z",  
+> "decidedAt": null,  
+> "rejectReason": null,  
+> "parent": { "id": "pr1", "name": "Hassan", "phone": "+201222222222" },  
+> "parentPlan": { "id": "pp1", "name": "Pro", "nameAr": "برو", "price": 100 },  
+> "paymentMethod": { "id": "pm1", "name": "Bank transfer", "nameAr": "تحويل بنكي", "type": "manual" }  
+> }
+
+receipt is null for an integration payment.
+
+### POST \`/parent-payments/{id}/approve\`
+
+No body. Only a manual payment in pending. Status becomes approved. The subscription starts on the approval day for durationDays. **409** otherwise.
+
+If the parent already has an active subscription at approval time, the response is **409** and the payment stays pending.
+
+### POST \`/parent-payments/{id}/reject\`
+
+> { "reason": "Receipt is unreadable" }
+
+reason is required. Only a manual payment in pending. Status becomes rejected. No subscription is created. **409** otherwise.
+
+## Decisions added in v1.4
+
+32. **School plan.** Creating an organization requires planId. An existing organization gets or changes its plan with PUT /organization/{id}. The dropdown calls GET /plan/select and receives only id, name, and nameAr.
+
+33. **Payment methods.** manual stores name, Arabic name, logo, and active flag. The parent uploads a receipt and the super admin approves or rejects it. The plan starts only on approval.
+
+34. **Integration methods.** The gateway record stores environment (test or live), logo, active, default, secret key, public key, integration id, HMAC, and callback URL. Only one integration method is the default. Secret key and HMAC are never returned. The plan starts only after a valid successful gateway callback.

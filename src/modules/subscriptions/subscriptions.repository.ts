@@ -55,6 +55,15 @@ export const subscriptionsRepository = {
     await tx.$queryRaw`SELECT id FROM parents WHERE id = ${parentId} FOR UPDATE`;
   },
 
+  /** Conditional extension: only when endDate is still `fromEndDate`. Returns the updated count. */
+  async extendEndDate(tx: Prisma.TransactionClient, id: string, fromEndDate: string, toEndDate: string) {
+    const res = await tx.parentSubscription.updateMany({
+      where: { id, status: "active", endDate: fromEndDate },
+      data: { endDate: toEndDate },
+    });
+    return res.count;
+  },
+
   create(tx: Prisma.TransactionClient, data: Prisma.ParentSubscriptionUncheckedCreateInput) {
     return tx.parentSubscription.create({ data });
   },

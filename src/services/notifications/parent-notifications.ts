@@ -247,3 +247,32 @@ export async function createStudentNotifications(
   await createPushDeliveries(tx, rows);
   return res.count;
 }
+
+// ── Payment decisions (extension, not in the contract) ──────────────────────
+
+/**
+ * One paymentApproved / paymentRejected notification for the paying parent,
+ * plus its push outbox rows, inside the approve / reject transaction (the
+ * conditional update on `pending` runs first, so a retry never duplicates it).
+ * studentId, runId, tripId and pickupPointId are null; referenceId = payment id.
+ */
+export async function createPaymentNotification(
+  tx: Prisma.TransactionClient,
+  input: { parentId: string; paymentId: string; alertType: Extract<ParentAlertType, "paymentApproved" | "paymentRejected"> }
+): Promise<string> {
+  const id = randomUUID();
+  await tx.parentNotification.create({
+    data: {
+      id,
+      parentId: input.parentId,
+      studentId: null,
+      runId: null,
+      tripId: null,
+      pickupPointId: null,
+      referenceId: input.paymentId,
+      alertType: input.alertType,
+    },
+  });
+  await createPushDeliveries(tx, [{ id, parentId: input.parentId }]);
+  return id;
+}

@@ -5,8 +5,9 @@ import { BadRequestError, ConflictError, NotFoundError } from "../../core/errors
 import { sameMoney } from "../../core/utils/money";
 
 /**
- * Verifies a paymentReference and claims it, inside the caller's transaction
- * (provisional decision 1). paymentReference = our payments.id.
+ * Verifies a paymentReference and claims it, inside the caller's transaction.
+ * paymentReference = our payments.id. Since contract v1.4 only the wallet charge
+ * (§9.2) uses it: parent plans are paid through POST /subscribe (§11.5).
  *
  * Errors: 404 unknown payment or another parent's payment; 400 "Payment does
  * not match this request" (other purpose, amount, plan or student); 409 already
@@ -53,15 +54,15 @@ function assertMatches(p: PaymentRow, req: PaymentClaimRequest) {
 async function claim(tx: Prisma.TransactionClient, id: string, claimedRef: string, extra: Prisma.PaymentUpdateManyMutationInput = {}) {
   const now = new Date();
   const res = await tx.payment.updateMany({
-    where: { id, claimedAt: null, status: extra.status ? { in: ["pending", "paid"] } : "paid" },
+    where: { id, claimedAt: null, status: extra.status ? { in: ["pending", "processing", "paid"] } : "paid" },
     data: { claimedAt: now, claimedRef, ...extra },
   });
   if (res.count !== 1) throw new ConflictError("Payment reference already used");
 }
 
-/** Production verifier: only a payment made "paid" by a verified Paymob callback is accepted. */
+/** Production verifier: only a payment made "paid" by a verified gateway callback is accepted. */
 export const paymobPaymentVerifier: PaymentVerifier = {
-  mode: "paymob",
+  mode: "verified",
   async verifyAndClaim(tx, req) {
     const p = await tx.payment.findUnique({ where: { id: req.reference } });
     if (!p) throw new NotFoundError("Payment not found");
@@ -73,8 +74,7 @@ export const paymobPaymentVerifier: PaymentVerifier = {
 };
 
 /**
- * Development verifier (NODE_ENV not production, or production with an explicit
- * ALLOW_UNVERIFIED_PAYMENTS=true). It trusts the reference: an unknown reference
+ * Development and test verifier (NEVER in production since v1.4). It trusts the reference: an unknown reference
  * creates a paid, claimed payment row with that id, so a reused reference is
  * still rejected with 409 (payments.id is the primary key).
  */
@@ -118,7 +118,7 @@ let override: PaymentVerifier | null = null;
 
 export function getPaymentVerifier(): PaymentVerifier {
   if (override) return override;
-  return env.paymentMode === "paymob" ? paymobPaymentVerifier : trustingPaymentVerifier;
+  return env.paymentMode === "verified" ? paymobPaymentVerifier : trustingPaymentVerifier;
 }
 
 /** Tests only. */

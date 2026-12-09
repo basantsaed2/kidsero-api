@@ -45,8 +45,9 @@ model ParentNotification {
   id            String               @id @default(uuid())
   parentId      String               @map("parent_id")
   parent        Parent               @relation(fields: [parentId], references: [id], onDelete: Cascade)
-  studentId     String               @map("student_id")
-  student       Student              @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  /// Null for a payment notification (paymentApproved / paymentRejected, extension).
+  studentId     String?              @map("student_id")
+  student       Student?             @relation(fields: [studentId], references: [id], onDelete: Cascade)
   runId         String?              @map("run_id")
   run           TripRun?             @relation(fields: [runId], references: [id], onDelete: Cascade)
   tripId        String?              @map("trip_id")

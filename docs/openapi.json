@@ -34,7 +34,15 @@
     },
     {
       "name": "Payments / Webhooks",
-      "description": "Public payment-provider callbacks (extension, not in contract v1.3)"
+      "description": "Public payment-gateway callback (contract v1.4 §11.5)"
+    },
+    {
+      "name": "Super Admin / Payment Methods",
+      "description": "Contract v1.4 §11: manual and integration payment methods; gateway secrets are write-only"
+    },
+    {
+      "name": "Super Admin / Parent Payments",
+      "description": "Contract v1.4 §11.5: parent plan payments, manual approval"
     }
   ],
   "paths": {
@@ -3680,6 +3688,7 @@
                   "cityId",
                   "countryId",
                   "orgTypeId",
+                  "planId",
                   "orgCollectCash",
                   "status"
                 ],
@@ -3726,7 +3735,8 @@
                   },
                   "planId": {
                     "type": "string",
-                    "nullable": true
+                    "minLength": 1,
+                    "description": "Required (contract v1.4 §10); missing or unknown → 400 field planId"
                   },
                   "orgCollectCash": {
                     "type": "boolean"
@@ -4058,7 +4068,8 @@
                   },
                   "planId": {
                     "type": "string",
-                    "nullable": true
+                    "minLength": 1,
+                    "description": "Optional; null → 400 (contract v1.4 §10)"
                   },
                   "orgCollectCash": {
                     "type": "boolean"
@@ -5564,6 +5575,94 @@
             }
           }
         }
+      }
+    },
+    "/api/superadmin/plan/select": {
+      "get": {
+        "tags": [
+          "Super Admin / Plans"
+        ],
+        "summary": "Plans for the organization dropdown (contract v1.4 §10)",
+        "description": "Every plan as { id, name, nameAr }, not paginated. Permission: plans view (the same as the plan resource; a role that manages organizations also needs plans view to fill the dropdown). Registered before /plan/{id}.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "name",
+                          "nameAr"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "nameAr": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": [
+                      {
+                        "id": "pl-1",
+                        "name": "Basic",
+                        "nameAr": "الأساسية"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "superadminAuth": []
+          }
+        ]
       }
     },
     "/api/superadmin/settings": {
@@ -18148,10 +18247,10 @@
     "/api/parents/subscribe": {
       "post": {
         "tags": [
-          "Parent App / Plans"
+          "Parent App / Subscriptions"
         ],
-        "summary": "Subscribe to a plan with a completed payment",
-        "description": "paymentReference is the id of a paid payment from POST /api/parents/payments (provisional). 404 plan missing or inactive; 409 already subscribed; 404 unknown or another parent's payment; 400 payment not completed or not matching; 409 payment already used.",
+        "summary": "Pay for a parent plan (contract v1.4 §11.5)",
+        "description": "The amount is the plan price from the database (plan snapshotted on the payment). Manual method: receipt (image) required, payment pending until the super admin approves; no subscription yet. Integration method: no receipt, payment processing, the gateway is started with that method's credentials and the response gains an additive checkout object; the subscription starts when the verified callback arrives. 400 paymentMethodId missing/unknown/inactive; 400 receipt missing for manual or sent for integration; 404 plan missing or inactive; 409 already an active subscription; 502 gateway unavailable.",
         "requestBody": {
           "required": true,
           "content": {
@@ -18160,21 +18259,35 @@
                 "type": "object",
                 "required": [
                   "parentPlanId",
-                  "paymentReference"
+                  "paymentMethodId"
                 ],
+                "additionalProperties": false,
                 "properties": {
                   "parentPlanId": {
                     "type": "string"
                   },
-                  "paymentReference": {
-                    "type": "string",
-                    "maxLength": 191
+                  "paymentMethodId": {
+                    "type": "string"
+                  },
+                  "receipt": {
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/FileUpload"
+                      }
+                    ],
+                    "nullable": true,
+                    "description": "Required for a manual method, null/omitted for an integration. Images only (image/jpeg, image/jpg, image/png, max 5 MB per §0.6); a PDF → 400"
                   }
                 }
               },
               "example": {
                 "parentPlanId": "pp1",
-                "paymentReference": "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11"
+                "paymentMethodId": "pm-manual",
+                "receipt": {
+                  "fileName": "receipt.png",
+                  "mimeType": "image/png",
+                  "base64": "iVBORw0KGgo..."
+                }
               }
             }
           }
@@ -18196,23 +18309,22 @@
                       "example": "success"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/ParentSubscription"
+                      "$ref": "#/components/schemas/SubscribePaymentResponse"
                     }
                   },
                   "example": {
                     "message": "success",
                     "data": {
-                      "id": "sub1",
-                      "parentPlanId": "pp1",
-                      "planName": "Pro",
-                      "planNameAr": "برو",
-                      "price": 100,
-                      "paymentReference": "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11",
-                      "status": "active",
-                      "includesFinancial": true,
-                      "includesTracking": true,
-                      "startDate": "2026-12-07",
-                      "endDate": "2027-01-06"
+                      "paymentId": "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11",
+                      "status": "pending",
+                      "amount": 100,
+                      "paymentMethod": {
+                        "id": "pm-manual",
+                        "name": "Bank transfer",
+                        "type": "manual"
+                      },
+                      "receipt": "https://api.kidsero.com/uploads/receipts/r.png",
+                      "subscription": null
                     }
                   }
                 }
@@ -18268,6 +18380,26 @@
                 }
               }
             }
+          },
+          "502": {
+            "description": "Payment provider is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Payment secrets are not configured, or the provider could not be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -18312,7 +18444,6 @@
                       "planName": "Pro",
                       "planNameAr": "برو",
                       "price": 100,
-                      "paymentReference": "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11",
                       "status": "active",
                       "includesFinancial": true,
                       "includesTracking": true,
@@ -18357,66 +18488,44 @@
         "tags": [
           "Parent App / Payments"
         ],
-        "summary": "Start a Paymob payment (Not in contract v1.3)",
+        "summary": "Start a wallet charge through the gateway (Not in the contract)",
         "x-extension": true,
-        "description": "Extension, not in contract v1.3. Creates a pending payment and a Paymob intention. For a subscription the amount is the plan price from the database (an amount key is rejected). A wallet charge needs a linked student and an active financial plan (403 Pro plan required). Only a verified Paymob callback can make the payment paid.",
+        "description": "Extension. Since v1.4 wallet charges only (purpose subscription → 400: use POST /subscribe). Order: Pro plan 403, linked student 404, no gateway 409 \"No payment gateway is configured\" (the default active integration method, else the only active one). Creates a processing payment and a gateway intention with that method's credentials. Only a verified callback makes it paid; then POST /wallet/charge claims it by paymentReference.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "oneOf": [
-                  {
-                    "type": "object",
-                    "required": [
-                      "purpose",
-                      "parentPlanId"
-                    ],
-                    "additionalProperties": false,
-                    "properties": {
-                      "purpose": {
-                        "type": "string",
-                        "enum": [
-                          "subscription"
-                        ]
-                      },
-                      "parentPlanId": {
-                        "type": "string"
-                      }
-                    }
+                "type": "object",
+                "required": [
+                  "purpose",
+                  "studentId",
+                  "amount"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "purpose": {
+                    "type": "string",
+                    "enum": [
+                      "wallet"
+                    ]
                   },
-                  {
-                    "type": "object",
-                    "required": [
-                      "purpose",
-                      "studentId",
-                      "amount"
-                    ],
-                    "additionalProperties": false,
-                    "properties": {
-                      "purpose": {
-                        "type": "string",
-                        "enum": [
-                          "wallet"
-                        ]
-                      },
-                      "studentId": {
-                        "type": "string"
-                      },
-                      "amount": {
-                        "type": "number",
-                        "multipleOf": 0.01,
-                        "description": "Greater than 0, at most 2 decimals",
-                        "exclusiveMinimum": true,
-                        "minimum": 0
-                      }
-                    }
+                  "studentId": {
+                    "type": "string"
+                  },
+                  "amount": {
+                    "type": "number",
+                    "multipleOf": 0.01,
+                    "description": "Greater than 0, at most 2 decimals",
+                    "exclusiveMinimum": true,
+                    "minimum": 0
                   }
-                ]
+                }
               },
               "example": {
-                "purpose": "subscription",
-                "parentPlanId": "pp1"
+                "purpose": "wallet",
+                "studentId": "s1",
+                "amount": 100
               }
             }
           }
@@ -18446,17 +18555,28 @@
                     "data": {
                       "id": "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11",
                       "paymentReference": "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11",
-                      "purpose": "subscription",
-                      "parentPlanId": "pp1",
-                      "studentId": null,
+                      "purpose": "wallet",
+                      "parentPlanId": null,
+                      "studentId": "s1",
                       "amount": 100,
                       "currency": "EGP",
-                      "status": "pending",
+                      "status": "processing",
                       "claimed": false,
+                      "paymentMethodId": "pm-card",
+                      "paymentMethod": {
+                        "id": "pm-card",
+                        "name": "Card gateway",
+                        "type": "integration"
+                      },
+                      "rejectReason": null,
+                      "decidedAt": null,
                       "createdAt": "2026-12-07T09:00:00Z",
                       "paidAt": null,
                       "checkout": {
+                        "paymentMethodId": "pm-card",
                         "publicKey": "egy_pk_test_xxx",
+                        "integrationId": "5966344",
+                        "environment": "test",
                         "clientSecret": "egy_csk_test_xxx",
                         "checkoutUrl": "https://eg.checkout.paymob.com/?publicKey=egy_pk_test_xxx&clientSecret=egy_csk_test_xxx"
                       }
@@ -18527,7 +18647,7 @@
             }
           },
           "503": {
-            "description": "Payments are not configured, or the provider could not be reached",
+            "description": "Payment secrets are not configured, or the provider could not be reached",
             "content": {
               "application/json": {
                 "schema": {
@@ -18549,14 +18669,15 @@
         "tags": [
           "Parent App / Payments"
         ],
-        "summary": "Status of the parent's own payment (Not in contract v1.3)",
+        "summary": "Status of the parent's own payment: wallet charge or plan payment (Not in the contract)",
         "x-extension": true,
+        "description": "Extension. The caller's own payment only (another parent's or unknown id → 404). Works for plan payments (POST /subscribe) too: the app reads rejectReason here after a paymentRejected notification.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "Payment id (= paymentReference)",
+            "description": "Payment id (paymentId of /subscribe, or paymentReference of a wallet charge)",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -18593,10 +18714,18 @@
                       "studentId": null,
                       "amount": 100,
                       "currency": "EGP",
-                      "status": "paid",
+                      "status": "rejected",
                       "claimed": false,
+                      "paymentMethodId": "pm-manual",
+                      "paymentMethod": {
+                        "id": "pm-manual",
+                        "name": "Bank transfer",
+                        "type": "manual"
+                      },
+                      "rejectReason": "Receipt is unreadable",
+                      "decidedAt": "2026-12-09T10:00:00Z",
                       "createdAt": "2026-12-07T09:00:00Z",
-                      "paidAt": "2026-12-07T09:01:00Z"
+                      "paidAt": null
                     }
                   }
                 }
@@ -18641,21 +18770,20 @@
         ]
       }
     },
-    "/api/payments/paymob/processed": {
+    "/api/payments/callback": {
       "post": {
         "tags": [
           "Payments / Webhooks"
         ],
-        "summary": "Paymob Transaction Processed callback (Not in contract v1.3)",
-        "x-extension": true,
+        "summary": "Gateway callback (contract v1.4 §11.5)",
         "security": [],
-        "description": "Extension, not in contract v1.3. Called by Paymob only. No bearer token: the `hmac` query parameter (HMAC-SHA512 over Paymob's documented fields) must be valid, otherwise 401 and nothing changes. Body limit 64 KB. A success is confirmed with Paymob's transaction inquiry API before the payment becomes paid. Duplicate callbacks are no-ops.",
+        "description": "Public, called by the payment gateway only (Paymob Transaction Processed Callback). No bearer token; body limit 64 KB; own rate limit. The payment is found from obj.order.merchant_order_id (= special_reference = payments.id, untrusted) and the `hmac` query parameter is verified (HMAC-SHA512 over Paymob's documented fields, constant-time) with the stored HMAC secret of THAT payment's method. Invalid HMAC, unknown payment or malformed body → 400 and nothing changes. A valid success with the right amount and currency, confirmed with the gateway's inquiry API when the method has an apiKey (skipped without one), makes the payment paid and, for a parent plan, in the same transaction starts the subscription (that day + durationDays) or, when the parent already has an active subscription, extends it (endDate + the paid plan's durationDays; it keeps its own plan and flags). No parent notification for gateway results. A valid failure → failed. Duplicates are no-ops (200). 503 when the inquiry cannot be reached (the gateway retries).",
         "parameters": [
           {
             "name": "hmac",
             "in": "query",
             "required": true,
-            "description": "HMAC-SHA512 hex computed by Paymob",
+            "description": "HMAC-SHA512 hex computed by the gateway",
             "schema": {
               "type": "string"
             }
@@ -18727,7 +18855,307 @@
                   "example": {
                     "message": "success",
                     "data": {
-                      "outcome": "paid"
+                      "outcome": "paid, subscription started"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Payment secrets are not configured, or the provider could not be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payments/paymob/processed": {
+      "post": {
+        "tags": [
+          "Payments / Webhooks"
+        ],
+        "summary": "Older alias of /api/payments/callback (same handler)",
+        "security": [],
+        "description": "Public, called by the payment gateway only (Paymob Transaction Processed Callback). No bearer token; body limit 64 KB; own rate limit. The payment is found from obj.order.merchant_order_id (= special_reference = payments.id, untrusted) and the `hmac` query parameter is verified (HMAC-SHA512 over Paymob's documented fields, constant-time) with the stored HMAC secret of THAT payment's method. Invalid HMAC, unknown payment or malformed body → 400 and nothing changes. A valid success with the right amount and currency, confirmed with the gateway's inquiry API when the method has an apiKey (skipped without one), makes the payment paid and, for a parent plan, in the same transaction starts the subscription (that day + durationDays) or, when the parent already has an active subscription, extends it (endDate + the paid plan's durationDays; it keeps its own plan and flags). No parent notification for gateway results. A valid failure → failed. Duplicates are no-ops (200). 503 when the inquiry cannot be reached (the gateway retries).",
+        "parameters": [
+          {
+            "name": "hmac",
+            "in": "query",
+            "required": true,
+            "description": "HMAC-SHA512 hex computed by the gateway",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "type",
+                  "obj"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "example": "TRANSACTION"
+                  },
+                  "obj": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              },
+              "example": {
+                "type": "TRANSACTION",
+                "obj": {
+                  "id": 192036465,
+                  "success": true,
+                  "pending": false,
+                  "amount_cents": 10000,
+                  "currency": "EGP",
+                  "order": {
+                    "id": 217503754,
+                    "merchant_order_id": "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "outcome": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "outcome": "paid, subscription started"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Payment secrets are not configured, or the provider could not be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/superadmin/payment-methods": {
+      "get": {
+        "tags": [
+          "Super Admin / Payment Methods"
+        ],
+        "summary": "List payment methods",
+        "security": [
+          {
+            "superadminAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Page number",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size (max 100)",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "description": "Search text (matches English and Arabic fields)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "description": "Filter by type",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "manual",
+                "integration"
+              ]
+            }
+          },
+          {
+            "name": "isActive",
+            "in": "query",
+            "required": false,
+            "description": "Filter by active flag",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "items",
+                        "pagination"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/PaymentMethod"
+                          }
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/Pagination"
+                        }
+                      }
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "items": [
+                        {
+                          "id": "pm-card",
+                          "name": "Card gateway",
+                          "nameAr": "بوابة البطاقات",
+                          "logo": null,
+                          "type": "integration",
+                          "isActive": true,
+                          "isDefault": true,
+                          "environment": "test",
+                          "publicKey": "egy_pk_test_xxx",
+                          "integrationId": "5966344",
+                          "callbackUrl": "https://api.kidsero.com/api/payments/callback",
+                          "hasSecretKey": true,
+                          "hasHmac": true,
+                          "hasApiKey": true,
+                          "redirectionUrl": "https://app.kidsero.com/payment-done",
+                          "createdAt": "2026-12-09T09:00:00Z",
+                          "updatedAt": "2026-12-09T09:00:00Z"
+                        }
+                      ],
+                      "pagination": {
+                        "page": 1,
+                        "limit": 20,
+                        "total": 1,
+                        "totalPages": 1
+                      }
                     }
                   }
                 }
@@ -18754,18 +19182,8 @@
               }
             }
           },
-          "413": {
-            "description": "Request body is too large",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Payments are not configured, or the provider could not be reached",
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
             "content": {
               "application/json": {
                 "schema": {
@@ -18775,6 +19193,1211 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "Super Admin / Payment Methods"
+        ],
+        "summary": "Create payment method",
+        "security": [
+          {
+            "superadminAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "title": "manual",
+                    "required": [
+                      "name",
+                      "nameAr",
+                      "type",
+                      "isActive"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Any gateway key (secretKey, publicKey, integrationId, hmac, callbackUrl, environment, isDefault, apiKey, redirectionUrl) → 400 on that field",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "nameAr": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "logo": {
+                        "allOf": [
+                          {
+                            "$ref": "#/components/schemas/FileUpload"
+                          }
+                        ],
+                        "nullable": true
+                      },
+                      "isActive": {
+                        "type": "boolean"
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "manual"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "title": "integration",
+                    "required": [
+                      "name",
+                      "nameAr",
+                      "type",
+                      "isActive",
+                      "environment",
+                      "isDefault",
+                      "secretKey",
+                      "publicKey",
+                      "integrationId",
+                      "hmac",
+                      "callbackUrl"
+                    ],
+                    "description": "apiKey and redirectionUrl are optional extensions.",
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "nameAr": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "logo": {
+                        "allOf": [
+                          {
+                            "$ref": "#/components/schemas/FileUpload"
+                          }
+                        ],
+                        "nullable": true
+                      },
+                      "isActive": {
+                        "type": "boolean"
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "integration"
+                        ]
+                      },
+                      "environment": {
+                        "type": "string",
+                        "enum": [
+                          "test",
+                          "live"
+                        ]
+                      },
+                      "isDefault": {
+                        "type": "boolean",
+                        "description": "Only one method is the default; saving true clears the others"
+                      },
+                      "secretKey": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "description": "Stored encrypted (AES-256-GCM); never returned"
+                      },
+                      "publicKey": {
+                        "type": "string"
+                      },
+                      "integrationId": {
+                        "type": "string"
+                      },
+                      "hmac": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "description": "Stored encrypted (AES-256-GCM); never returned"
+                      },
+                      "callbackUrl": {
+                        "type": "string",
+                        "format": "uri",
+                        "description": "Absolute http(s) URL, normally https://<api-host>/api/payments/callback"
+                      },
+                      "apiKey": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "x-extension": true,
+                        "description": "Extension (not in the contract), optional: the Paymob account API key for the transaction inquiry. Stored encrypted (AES-256-GCM); never returned (see hasApiKey). Omitted or \"\" on PUT keeps it. Without one the inquiry is skipped (HMAC, amount, currency and the unique transaction id are still enforced)."
+                      },
+                      "redirectionUrl": {
+                        "type": "string",
+                        "format": "uri",
+                        "nullable": true,
+                        "x-extension": true,
+                        "description": "Extension (not in the contract), optional: where the gateway sends the parent after paying. Absolute URL; https in production. null on PUT clears it."
+                      }
+                    }
+                  }
+                ]
+              },
+              "example": {
+                "name": "Card gateway",
+                "nameAr": "بوابة البطاقات",
+                "type": "integration",
+                "isActive": true,
+                "isDefault": true,
+                "environment": "test",
+                "logo": null,
+                "secretKey": "egy_sk_test_xxx",
+                "publicKey": "egy_pk_test_xxx",
+                "integrationId": "5966344",
+                "hmac": "XXXXXXXX",
+                "callbackUrl": "https://api.kidsero.com/api/payments/callback",
+                "apiKey": "ZXlKaGJHY2lPaUpJVXpVeE1pSXNJblI1Y0NJNklrcFhWQ0o5...",
+                "redirectionUrl": "https://app.kidsero.com/payment-done"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentMethod"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "id": "pm-card",
+                      "name": "Card gateway",
+                      "nameAr": "بوابة البطاقات",
+                      "logo": null,
+                      "type": "integration",
+                      "isActive": true,
+                      "isDefault": true,
+                      "environment": "test",
+                      "publicKey": "egy_pk_test_xxx",
+                      "integrationId": "5966344",
+                      "callbackUrl": "https://api.kidsero.com/api/payments/callback",
+                      "hasSecretKey": true,
+                      "hasHmac": true,
+                      "hasApiKey": true,
+                      "redirectionUrl": "https://app.kidsero.com/payment-done",
+                      "createdAt": "2026-12-09T09:00:00Z",
+                      "updatedAt": "2026-12-09T09:00:00Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (duplicate or resource in use)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/superadmin/payment-methods/{id}": {
+      "get": {
+        "tags": [
+          "Super Admin / Payment Methods"
+        ],
+        "summary": "Get payment method by ID",
+        "security": [
+          {
+            "superadminAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Resource UUID",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentMethod"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "id": "pm-card",
+                      "name": "Card gateway",
+                      "nameAr": "بوابة البطاقات",
+                      "logo": null,
+                      "type": "integration",
+                      "isActive": true,
+                      "isDefault": true,
+                      "environment": "test",
+                      "publicKey": "egy_pk_test_xxx",
+                      "integrationId": "5966344",
+                      "callbackUrl": "https://api.kidsero.com/api/payments/callback",
+                      "hasSecretKey": true,
+                      "hasHmac": true,
+                      "hasApiKey": true,
+                      "redirectionUrl": "https://app.kidsero.com/payment-done",
+                      "createdAt": "2026-12-09T09:00:00Z",
+                      "updatedAt": "2026-12-09T09:00:00Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Super Admin / Payment Methods"
+        ],
+        "summary": "Update payment method",
+        "security": [
+          {
+            "superadminAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Resource UUID",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Partial. type cannot change (400). secretKey/hmac omitted or \"\" keep the stored value. Gateway keys on a manual method → 400. DELETE → 409 while a pending or processing payment uses the method.",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "nameAr": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "logo": {
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/FileUpload"
+                      }
+                    ],
+                    "nullable": true
+                  },
+                  "isActive": {
+                    "type": "boolean"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "manual",
+                      "integration"
+                    ]
+                  },
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "test",
+                      "live"
+                    ]
+                  },
+                  "isDefault": {
+                    "type": "boolean",
+                    "description": "Only one method is the default; saving true clears the others"
+                  },
+                  "secretKey": {
+                    "type": "string",
+                    "writeOnly": true,
+                    "description": "Stored encrypted (AES-256-GCM); never returned"
+                  },
+                  "publicKey": {
+                    "type": "string"
+                  },
+                  "integrationId": {
+                    "type": "string"
+                  },
+                  "hmac": {
+                    "type": "string",
+                    "writeOnly": true,
+                    "description": "Stored encrypted (AES-256-GCM); never returned"
+                  },
+                  "callbackUrl": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Absolute http(s) URL, normally https://<api-host>/api/payments/callback"
+                  },
+                  "apiKey": {
+                    "type": "string",
+                    "writeOnly": true,
+                    "x-extension": true,
+                    "description": "Extension (not in the contract), optional: the Paymob account API key for the transaction inquiry. Stored encrypted (AES-256-GCM); never returned (see hasApiKey). Omitted or \"\" on PUT keeps it. Without one the inquiry is skipped (HMAC, amount, currency and the unique transaction id are still enforced)."
+                  },
+                  "redirectionUrl": {
+                    "type": "string",
+                    "format": "uri",
+                    "nullable": true,
+                    "x-extension": true,
+                    "description": "Extension (not in the contract), optional: where the gateway sends the parent after paying. Absolute URL; https in production. null on PUT clears it."
+                  }
+                }
+              },
+              "example": {
+                "isDefault": true,
+                "secretKey": ""
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentMethod"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "id": "pm-card",
+                      "name": "Card gateway",
+                      "nameAr": "بوابة البطاقات",
+                      "logo": null,
+                      "type": "integration",
+                      "isActive": true,
+                      "isDefault": true,
+                      "environment": "test",
+                      "publicKey": "egy_pk_test_xxx",
+                      "integrationId": "5966344",
+                      "callbackUrl": "https://api.kidsero.com/api/payments/callback",
+                      "hasSecretKey": true,
+                      "hasHmac": true,
+                      "hasApiKey": true,
+                      "redirectionUrl": "https://app.kidsero.com/payment-done",
+                      "createdAt": "2026-12-09T09:00:00Z",
+                      "updatedAt": "2026-12-09T09:00:00Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (duplicate or resource in use)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Super Admin / Payment Methods"
+        ],
+        "summary": "Delete payment method",
+        "security": [
+          {
+            "superadminAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Resource UUID",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "type": "object"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {}
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (duplicate or resource in use)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/superadmin/parent-payments": {
+      "get": {
+        "tags": [
+          "Super Admin / Parent Payments"
+        ],
+        "summary": "Parent plan payments (contract v1.4 §11.5)",
+        "description": "Subscription payments only (wallet charges are not listed). Permission parent_payments view.",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Page number",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size (max 100)",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "description": "Search text (matches English and Arabic fields)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filter by status",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "approved",
+                "rejected",
+                "processing",
+                "paid",
+                "failed",
+                "refunded"
+              ]
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "description": "Filter by payment method type",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "manual",
+                "integration"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "items",
+                        "pagination"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/ParentPayment"
+                          }
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/Pagination"
+                        }
+                      }
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "items": [
+                        {
+                          "id": "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11",
+                          "parent": {
+                            "id": "pr1",
+                            "name": "Hassan",
+                            "phone": "+201222222222"
+                          },
+                          "parentPlan": {
+                            "id": "pp1",
+                            "name": "Pro",
+                            "nameAr": "برو",
+                            "price": 100
+                          },
+                          "paymentMethod": {
+                            "id": "pm-manual",
+                            "name": "Bank transfer",
+                            "nameAr": "تحويل بنكي",
+                            "type": "manual"
+                          },
+                          "amount": 100,
+                          "status": "pending",
+                          "receipt": "https://api.kidsero.com/uploads/receipts/r.png",
+                          "rejectReason": null,
+                          "createdAt": "2026-12-09T09:00:00Z",
+                          "decidedAt": null
+                        }
+                      ],
+                      "pagination": {
+                        "page": 1,
+                        "limit": 20,
+                        "total": 1,
+                        "totalPages": 1
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "superadminAuth": []
+          }
+        ]
+      }
+    },
+    "/api/superadmin/parent-payments/{id}/approve": {
+      "post": {
+        "tags": [
+          "Super Admin / Parent Payments"
+        ],
+        "summary": "Approve a manual payment: the subscription starts today",
+        "description": "Pending manual payments only, else 409. Also creates a paymentApproved parent notification and push (extension, same transaction). One transaction: approved + subscription (startDate = today in APP_TIMEZONE, endDate = startDate + durationDays, plan snapshot from the payment). 409 when the parent already has an active subscription (the payment stays pending). Permission parent_payments update.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Resource UUID",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ParentPayment"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "id": "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11",
+                      "parent": {
+                        "id": "pr1",
+                        "name": "Hassan",
+                        "phone": "+201222222222"
+                      },
+                      "parentPlan": {
+                        "id": "pp1",
+                        "name": "Pro",
+                        "nameAr": "برو",
+                        "price": 100
+                      },
+                      "paymentMethod": {
+                        "id": "pm-manual",
+                        "name": "Bank transfer",
+                        "nameAr": "تحويل بنكي",
+                        "type": "manual"
+                      },
+                      "amount": 100,
+                      "status": "approved",
+                      "receipt": "https://api.kidsero.com/uploads/receipts/r.png",
+                      "rejectReason": null,
+                      "createdAt": "2026-12-09T09:00:00Z",
+                      "decidedAt": "2026-12-09T10:00:00Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (duplicate or resource in use)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "superadminAuth": []
+          }
+        ]
+      }
+    },
+    "/api/superadmin/parent-payments/{id}/reject": {
+      "post": {
+        "tags": [
+          "Super Admin / Parent Payments"
+        ],
+        "summary": "Reject a manual payment",
+        "description": "Pending manual payments only, else 409. No subscription. Also creates a paymentRejected parent notification and push (extension, same transaction). Permission parent_payments update.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Resource UUID",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                }
+              },
+              "example": {
+                "reason": "Receipt is unreadable"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ParentPayment"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "id": "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11",
+                      "parent": {
+                        "id": "pr1",
+                        "name": "Hassan",
+                        "phone": "+201222222222"
+                      },
+                      "parentPlan": {
+                        "id": "pp1",
+                        "name": "Pro",
+                        "nameAr": "برو",
+                        "price": 100
+                      },
+                      "paymentMethod": {
+                        "id": "pm-manual",
+                        "name": "Bank transfer",
+                        "nameAr": "تحويل بنكي",
+                        "type": "manual"
+                      },
+                      "amount": 100,
+                      "status": "rejected",
+                      "receipt": "https://api.kidsero.com/uploads/receipts/r.png",
+                      "rejectReason": "Receipt is unreadable",
+                      "createdAt": "2026-12-09T09:00:00Z",
+                      "decidedAt": "2026-12-09T10:00:00Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (duplicate or resource in use)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "superadminAuth": []
+          }
+        ]
+      }
+    },
+    "/api/parents/payment-methods": {
+      "get": {
+        "tags": [
+          "Parent App / Subscriptions"
+        ],
+        "summary": "Active payment methods (contract v1.4 §11.5)",
+        "description": "Active methods only, the default first. Never secrets or the callback URL.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ParentPaymentMethod"
+                      }
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": [
+                      {
+                        "id": "pm-card",
+                        "name": "Card gateway",
+                        "nameAr": "بوابة البطاقات",
+                        "logo": null,
+                        "type": "integration",
+                        "publicKey": "egy_pk_test_xxx",
+                        "integrationId": "5966344",
+                        "environment": "test",
+                        "isDefault": true
+                      },
+                      {
+                        "id": "pm-manual",
+                        "name": "Bank transfer",
+                        "nameAr": "تحويل بنكي",
+                        "logo": null,
+                        "type": "manual"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "parentAuth": []
+          }
+        ]
       }
     },
     "/api/drivers/trip/pickup-point/boarding": {
@@ -26926,14 +28549,21 @@
               "stopUpdated",
               "absent",
               "arrivedHome",
-              "transferRequest"
-            ]
+              "transferRequest",
+              "paymentApproved",
+              "paymentRejected"
+            ],
+            "description": "paymentApproved / paymentRejected are an extension (x-extension, docs/CONTRACT_EXTENSIONS.md): studentId, studentName, tripId and pickupPointId are null and referenceId is the payment id (read the reject reason from GET /api/parents/payments/{referenceId})."
           },
           "studentId": {
-            "type": "string"
+            "type": "string",
+            "nullable": true,
+            "description": "null for paymentApproved / paymentRejected (extension)"
           },
           "studentName": {
-            "type": "string"
+            "type": "string",
+            "nullable": true,
+            "description": "null for paymentApproved / paymentRejected (extension)"
           },
           "tripId": {
             "type": "string",
@@ -26973,9 +28603,13 @@
           "referenceId": {
             "type": "string",
             "nullable": true,
-            "description": "Transfer request id for transferRequest, else null"
+            "description": "Transfer request id for transferRequest, payment id for paymentApproved / paymentRejected (extension), else null"
           }
-        }
+        },
+        "x-extension-values": [
+          "paymentApproved",
+          "paymentRejected"
+        ]
       },
       "TripAlertItem": {
         "type": "object",
@@ -27842,7 +29476,6 @@
           "planName",
           "planNameAr",
           "price",
-          "paymentReference",
           "status",
           "includesFinancial",
           "includesTracking",
@@ -27889,13 +29522,10 @@
           "price": {
             "type": "number",
             "multipleOf": 0.01,
-            "description": "Plan price at subscribe time (snapshot)"
-          },
-          "paymentReference": {
-            "type": "string",
-            "description": "The payments.id that paid for this subscription (provisional)"
+            "description": "Plan price at payment time (snapshot)"
           }
-        }
+        },
+        "description": "Contract v1.4 §11.5: paymentReference was removed from every subscription object."
       },
       "AdminParent": {
         "type": "object",
@@ -28008,6 +29638,10 @@
           "currency",
           "status",
           "claimed",
+          "paymentMethodId",
+          "paymentMethod",
+          "rejectReason",
+          "decidedAt",
           "createdAt",
           "paidAt"
         ],
@@ -28017,7 +29651,7 @@
           },
           "paymentReference": {
             "type": "string",
-            "description": "Same as id. Send it to POST /subscribe (or /wallet/charge)."
+            "description": "Same as id. Send it to POST /api/parents/wallet/charge (§9.2)."
           },
           "purpose": {
             "type": "string",
@@ -28048,6 +29682,9 @@
             "type": "string",
             "enum": [
               "pending",
+              "approved",
+              "rejected",
+              "processing",
               "paid",
               "failed",
               "refunded"
@@ -28056,6 +29693,45 @@
           "claimed": {
             "type": "boolean",
             "description": "True once a subscription or wallet charge used it"
+          },
+          "paymentMethodId": {
+            "type": "string",
+            "nullable": true
+          },
+          "paymentMethod": {
+            "type": "object",
+            "nullable": true,
+            "required": [
+              "id",
+              "name",
+              "type"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "manual",
+                  "integration"
+                ]
+              }
+            }
+          },
+          "rejectReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "Only for a rejected manual payment"
+          },
+          "decidedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When a super admin approved or rejected it"
           },
           "createdAt": {
             "type": "string",
@@ -28082,14 +29758,30 @@
               "checkout": {
                 "type": "object",
                 "required": [
+                  "paymentMethodId",
                   "publicKey",
+                  "integrationId",
+                  "environment",
                   "clientSecret",
                   "checkoutUrl"
                 ],
                 "properties": {
+                  "paymentMethodId": {
+                    "type": "string"
+                  },
                   "publicKey": {
                     "type": "string",
-                    "description": "Paymob public key (for the mobile SDKs)"
+                    "description": "Public key of the payment method (for the mobile SDKs)"
+                  },
+                  "integrationId": {
+                    "type": "string"
+                  },
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "test",
+                      "live"
+                    ]
                   },
                   "clientSecret": {
                     "type": "string",
@@ -28104,6 +29796,350 @@
             }
           }
         ]
+      },
+      "PaymentMethod": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "nameAr",
+          "logo",
+          "type",
+          "isActive",
+          "isDefault",
+          "environment",
+          "publicKey",
+          "integrationId",
+          "callbackUrl",
+          "hasSecretKey",
+          "hasHmac",
+          "hasApiKey",
+          "redirectionUrl",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "logo": {
+            "type": "string",
+            "nullable": true,
+            "description": "Image URL"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "integration"
+            ]
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "isDefault": {
+            "type": "boolean",
+            "description": "Always false for a manual method"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "test",
+              "live"
+            ],
+            "nullable": true
+          },
+          "publicKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "integrationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "callbackUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasSecretKey": {
+            "type": "boolean",
+            "description": "The secret key itself is never returned"
+          },
+          "hasHmac": {
+            "type": "boolean",
+            "description": "The HMAC secret itself is never returned"
+          },
+          "hasApiKey": {
+            "type": "boolean",
+            "x-extension": true,
+            "description": "Extension: an inquiry API key is stored (the key itself is never returned)"
+          },
+          "redirectionUrl": {
+            "type": "string",
+            "nullable": true,
+            "x-extension": true,
+            "description": "Extension: where the gateway sends the parent after paying"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ParentPaymentMethod": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "nameAr",
+          "logo",
+          "type"
+        ],
+        "description": "Manual: id, name, nameAr, logo, type. Integration adds publicKey, integrationId, environment, isDefault. Never secrets or the callback URL.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "logo": {
+            "type": "string",
+            "nullable": true
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "integration"
+            ]
+          },
+          "publicKey": {
+            "type": "string"
+          },
+          "integrationId": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "test",
+              "live"
+            ]
+          },
+          "isDefault": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SubscribePaymentResponse": {
+        "type": "object",
+        "required": [
+          "paymentId",
+          "status",
+          "amount",
+          "paymentMethod",
+          "receipt",
+          "subscription"
+        ],
+        "properties": {
+          "paymentId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "processing"
+            ]
+          },
+          "amount": {
+            "type": "number",
+            "multipleOf": 0.01
+          },
+          "paymentMethod": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "type"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "manual",
+                  "integration"
+                ]
+              }
+            }
+          },
+          "receipt": {
+            "type": "string",
+            "nullable": true,
+            "description": "Image URL (manual only)"
+          },
+          "subscription": {
+            "type": "object",
+            "nullable": true,
+            "description": "Always null: the plan starts on approval or on the verified callback"
+          },
+          "checkout": {
+            "type": "object",
+            "description": "Additive, integration only: what the app needs to open the gateway checkout",
+            "properties": {
+              "paymentMethodId": {
+                "type": "string"
+              },
+              "publicKey": {
+                "type": "string"
+              },
+              "integrationId": {
+                "type": "string"
+              },
+              "environment": {
+                "type": "string",
+                "enum": [
+                  "test",
+                  "live"
+                ]
+              },
+              "clientSecret": {
+                "type": "string"
+              },
+              "checkoutUrl": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "ParentPayment": {
+        "type": "object",
+        "required": [
+          "id",
+          "parent",
+          "parentPlan",
+          "paymentMethod",
+          "amount",
+          "status",
+          "receipt",
+          "rejectReason",
+          "createdAt",
+          "decidedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "parent": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "phone": {
+                "type": "string"
+              }
+            }
+          },
+          "parentPlan": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "nullable": true
+              },
+              "name": {
+                "type": "string"
+              },
+              "nameAr": {
+                "type": "string"
+              },
+              "price": {
+                "type": "number"
+              }
+            }
+          },
+          "paymentMethod": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "nameAr": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "manual",
+                  "integration"
+                ]
+              }
+            }
+          },
+          "amount": {
+            "type": "number",
+            "multipleOf": 0.01
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "processing",
+              "paid",
+              "failed",
+              "refunded"
+            ]
+          },
+          "receipt": {
+            "type": "string",
+            "nullable": true,
+            "description": "Image URL; null for integration payments"
+          },
+          "rejectReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decidedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
       },
       "ParentAttendance": {
         "type": "object",

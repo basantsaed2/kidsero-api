@@ -9,6 +9,11 @@ const ALLOWED_IMAGE_MIMES = new Set(["image/jpeg", "image/jpg", "image/png"]);
 const ALLOWED_DOCUMENT_MIMES = new Set(["application/pdf"]);
 const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
 
+/** §0.6 image types (jpeg, jpg, png). */
+export function isAllowedImageMime(mimeType: string): boolean {
+  return ALLOWED_IMAGE_MIMES.has(mimeType.toLowerCase().trim());
+}
+
 export const fileUploadSchema = z.object({
   fileName: z.string().min(1, "fileName is required"),
   mimeType: z.string().min(1, "mimeType is required"),

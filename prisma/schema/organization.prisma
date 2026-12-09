@@ -73,17 +73,18 @@ model RolePermission {
 }
 
 model Admin {
-  id             String        @id @default(uuid())
-  organizationId String?       @map("organization_id")
-  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  name           String
-  email          String        @unique
-  password       String
-  roleId         String        @map("role_id")
-  role           Role          @relation(fields: [roleId], references: [id], onDelete: Restrict)
-  createdAt      DateTime      @default(now()) @map("created_at")
-  updatedAt      DateTime      @updatedAt @map("updated_at")
-  decidedPayouts Payout[]
+  id                    String        @id @default(uuid())
+  organizationId        String?       @map("organization_id")
+  organization          Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name                  String
+  email                 String        @unique
+  password              String
+  roleId                String        @map("role_id")
+  role                  Role          @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  createdAt             DateTime      @default(now()) @map("created_at")
+  updatedAt             DateTime      @updatedAt @map("updated_at")
+  decidedPayouts        Payout[]
+  decidedParentPayments Payment[]
 
   @@index([organizationId])
   @@index([roleId])

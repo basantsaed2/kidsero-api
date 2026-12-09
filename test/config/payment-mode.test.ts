@@ -1,54 +1,45 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { decidePaymentMode, PaymobSettings } from "../../src/config/payment-mode";
+import { randomBytes } from "node:crypto";
+import { decidePaymentMode, decidePaymentSecretsKey } from "../../src/config/payment-mode";
 
-const full: PaymobSettings = {
-  baseUrl: "https://accept.paymob.com",
-  checkoutUrl: "https://eg.checkout.paymob.com/",
-  secretKey: "sk",
-  publicKey: "pk",
-  apiKey: "ak",
-  hmacSecret: "hs",
-  integrationIds: [123],
-  notificationUrl: "https://api.example.test/api/payments/paymob/processed",
-  redirectionUrl: "https://app.example.test/paid",
-};
-const empty: PaymobSettings = { ...full, secretKey: "", publicKey: "", apiKey: "", hmacSecret: "", integrationIds: [], notificationUrl: "", redirectionUrl: "" };
+describe("payment configuration (contract v1.4)", () => {
+  it("wallet verifier: verified in production, trusting only in development and test (never production)", () => {
+    assert.equal(decidePaymentMode("production"), "verified");
+    assert.equal(decidePaymentMode("development"), "trusting");
+    assert.equal(decidePaymentMode("test"), "trusting");
+  });
 
-describe("payment mode and the production guard", () => {
-  it("fully configured Paymob → paymob mode in every environment", () => {
+  it("PAYMENT_SECRETS_KEY: production refuses to start without it", () => {
+    const d = decidePaymentSecretsKey("production", "");
+    assert.equal(d.key, null);
+    assert.match(d.error ?? "", /PAYMENT_SECRETS_KEY is required in production/);
+  });
+
+  it("PAYMENT_SECRETS_KEY: an invalid value (not 32 bytes of base64) is refused in every environment, without echoing it", () => {
     for (const nodeEnv of ["development", "test", "production"] as const) {
-      assert.equal(decidePaymentMode({ nodeEnv, paymobEnabled: undefined, paymob: full, allowUnverified: false }).mode, "paymob");
+      for (const raw of ["short", randomBytes(16).toString("base64"), "not base64 !!!", randomBytes(33).toString("base64")]) {
+        const d = decidePaymentSecretsKey(nodeEnv, raw);
+        assert.equal(d.key, null, `${nodeEnv} ${raw}`);
+        assert.ok(d.error);
+        assert.ok(!d.error!.includes(raw), "the value is never part of the message");
+      }
     }
   });
 
-  it("not configured in development/test → trusting verifier with a warning", () => {
-    const d = decidePaymentMode({ nodeEnv: "development", paymobEnabled: undefined, paymob: empty, allowUnverified: false });
-    assert.equal(d.mode, "trusting");
-    assert.ok(d.warning);
+  it("a valid key is decoded to 32 bytes", () => {
+    const raw = randomBytes(32);
+    const d = decidePaymentSecretsKey("production", ` ${raw.toString("base64")} `);
+    assert.equal(d.error, undefined);
+    assert.ok(d.key!.equals(raw));
   });
 
-  it("production without Paymob refuses to start", () => {
-    const d = decidePaymentMode({ nodeEnv: "production", paymobEnabled: undefined, paymob: empty, allowUnverified: false });
-    assert.equal(d.mode, null);
-    assert.match(d.error ?? "", /ALLOW_UNVERIFIED_PAYMENTS/);
-  });
-
-  it("production with PAYMOB_ENABLED=false and no override refuses to start", () => {
-    const d = decidePaymentMode({ nodeEnv: "production", paymobEnabled: false, paymob: full, allowUnverified: false });
-    assert.equal(d.mode, null);
-  });
-
-  it("production with ALLOW_UNVERIFIED_PAYMENTS=true runs trusting with a loud warning", () => {
-    const d = decidePaymentMode({ nodeEnv: "production", paymobEnabled: undefined, paymob: empty, allowUnverified: true });
-    assert.equal(d.mode, "trusting");
-    assert.match(d.warning ?? "", /UNVERIFIED/);
-  });
-
-  it("PAYMOB_ENABLED=true with a missing key refuses to start and names it (never the values)", () => {
-    const d = decidePaymentMode({ nodeEnv: "development", paymobEnabled: true, paymob: { ...full, hmacSecret: "" }, allowUnverified: true });
-    assert.equal(d.mode, null);
-    assert.deepEqual(d.missing, ["PAYMOB_HMAC_SECRET"]);
-    assert.ok(!(d.error ?? "").includes("sk"));
+  it("development without a key starts with a warning (secrets cannot be saved); tests get a random key", () => {
+    const dev = decidePaymentSecretsKey("development", "");
+    assert.equal(dev.key, null);
+    assert.equal(dev.error, undefined);
+    assert.match(dev.warning ?? "", /cannot be saved/);
+    const t = decidePaymentSecretsKey("test", "");
+    assert.equal(t.key?.length, 32);
   });
 });

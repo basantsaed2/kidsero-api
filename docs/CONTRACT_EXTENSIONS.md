@@ -1,4 +1,4 @@
-# Contract Extensions — Parent Push Notifications (FCM), Paymob Payments, Organization Self-Service
+# Contract Extensions — Parent Push Notifications (FCM), Payments, Organization Self-Service
 
 **Not in contract v2.** Everything in this file is an addition on top of contract v2.
 No contract v2 path, response shape or status code changed: every new key is optional,
@@ -164,48 +164,50 @@ The templates live in `src/config/push-messages.ts`.
 
 ---
 
-## 5. Paymob payments (contract v1.3 extension)
+## 5. Payments (contract v1.4 §11.5 and extensions)
 
-Contract v1.3 only says `POST /api/parents/subscribe` takes a `paymentReference`. These
-endpoints are how the app gets one. They are marked `x-extension: true` in `docs/openapi.json`.
-The server decides the amount; the app never sends a price for a subscription.
+Since contract v1.4 a parent plan is paid with `POST /api/parents/subscribe { parentPlanId, paymentMethodId, receipt }`
+(see the contract), and the gateway keys are saved per payment method by the super admin. What is left here is
+not in the contract: the wallet charge payment, the payment status endpoint and the additive `checkout` object.
+They are marked `x-extension: true` in `docs/openapi.json`.
 
-### 5.1 `POST /api/parents/payments` (parent JWT) → `201`
+### 5.1 `POST /api/parents/subscribe` with an integration method: additive `checkout`
 
-Body (strict, one of):
+The §11.5 response (`subscription: null`, `status: "processing"`) gains
+`checkout: { paymentMethodId, publicKey, integrationId, environment, clientSecret, checkoutUrl }`.
+Open Paymob Unified Checkout with `publicKey` + `clientSecret` (SDK) or `checkoutUrl` (web view). The plan
+starts when the verified callback arrives; poll `GET /api/parents/subscription` (or `GET /payments/{id}`).
+A manual method has no `checkout`: the payment stays `pending` until the super admin approves it.
 
-```json
-{ "purpose": "subscription", "parentPlanId": "<plan id>" }
-{ "purpose": "wallet", "studentId": "<linked child id>", "amount": 150.5 }
-```
+### 5.2 `POST /api/parents/payments` (parent JWT) → `201`: wallet charges only
 
-Response `data`: the payment (`id`, `paymentReference` (= `id`), `purpose`, `parentPlanId`,
-`studentId`, `amount`, `currency` `EGP`, `status` `pending`, `claimed`, `createdAt`, `paidAt`)
-plus `checkout`: `{ publicKey, clientSecret, checkoutUrl }`.
+Body (strict): `{ "purpose": "wallet", "studentId": "<linked child id>", "amount": 150.5 }`.
+`purpose: "subscription"` → `400` (use `/subscribe`).
 
-Errors: `400` validation, `404` plan missing/inactive or child not linked, `409` already an
-active subscription, `403 "Pro plan required"` (wallet), `502` Paymob unreachable (payment
-marked `failed`), `503` online payments not configured on this server.
+Response `data`: the payment (`id`, `paymentReference` (= `id`), `purpose`, `parentPlanId`, `studentId`,
+`amount`, `currency` `EGP`, `status` `processing`, `claimed`, `paymentMethodId`, `createdAt`, `paidAt`) plus
+`checkout` as above.
 
-### 5.2 `GET /api/parents/payments/{id}` (parent JWT) → `200`
+Order of errors: `403 "Pro plan required"`, `404` child not linked, `409 "No payment gateway is configured"`
+(the gateway is the default active integration method, else the only active one), `502` gateway unreachable
+(payment marked `failed`).
 
-The caller's own payment (same object, without `checkout`). Another parent's id → `404`.
+### 5.3 `GET /api/parents/payments/{id}` (parent JWT) → `200`
 
-### 5.3 `POST /api/payments/paymob/processed` (public, Paymob only)
+The caller's own payment, a wallet charge or a plan payment from `/subscribe` (same object, without `checkout`).
+It also returns `paymentMethod: { id, name, type }`, `rejectReason` (null unless `rejected`) and `decidedAt`
+(when a super admin approved or rejected it). Another parent's or an unknown id → `404`.
 
-Paymob's "Transaction Processed Callback". No JWT; verified with HMAC-SHA512 (`?hmac=`),
-then confirmed with Paymob's transaction inquiry API. Not called by the app.
+### 5.4 Callback and wallet flow
 
-### 5.4 Mobile flow
+The gateway calls `POST /api/payments/callback` (contract v1.4; the older `/api/payments/paymob/processed` stays
+as an alias). Not called by the app.
 
-1. `POST /api/parents/payments` → keep `id`.
-2. Open Paymob Unified Checkout with `publicKey` + `clientSecret` (SDK) or `checkoutUrl` (web view).
-3. After the checkout closes, poll `GET /api/parents/payments/{id}` until `status` is `paid`
-   (the callback may arrive a few seconds later). A declined attempt stays `pending`.
-4. Subscription: `POST /api/parents/subscribe { parentPlanId, paymentReference: id }`.
-   A payment can be used once (`409 "Payment reference already used"`).
-5. Wallet charge (contract v1.3 Phase 3): create the payment with `{ purpose: "wallet", studentId, amount }`,
-   then `POST /api/parents/wallet/charge { studentId, amount, paymentReference: id }` (amount and student must match).
+1. `POST /api/parents/payments` → keep `id`, open the checkout.
+2. Poll `GET /api/parents/payments/{id}` until `status` is `paid` (a declined attempt becomes `failed`; a retry
+   on the same checkout can still succeed).
+3. `POST /api/parents/wallet/charge { studentId, amount, paymentReference: id }` (§9.2; amount and student must
+   match; a payment is used once → `409`).
 
 ### 5.5 Idempotency-Key header
 
@@ -254,3 +256,35 @@ The logged-in user's OWN login account only.
 - `password` (min 6 characters) requires `currentPassword`: missing → `400` (`errors[].field = currentPassword`),
   wrong → `400 "Current password is incorrect"` (generic). The new password is hashed with bcryptjs.
 - *(provisional)* The current token stays valid, and other sessions are not revoked (see "Questions for the team").
+
+## 7. Payment decision notifications (parent app)
+
+When the super admin approves or rejects a MANUAL plan payment, the parent gets a notification. Not in the contract.
+
+- `alertType`: `paymentApproved` (the subscription started) or `paymentRejected`.
+- Same notification object as the other types (`GET /api/parents/notifications`): `studentId`, `studentName`, `tripId`,
+  `rideName`, `pickupPointId`, `order` are `null`; `referenceId` is the payment id.
+- Listed when no `studentId` filter is sent; excluded when a `studentId` filter is sent.
+- The object has no text field: for a rejection, read the reason from `GET /api/parents/payments/{referenceId}`
+  (`rejectReason`).
+- Push (FCM): visible, ar/en text with the plan name. `data`: `alertType`, `referenceId` = payment id, `studentId`,
+  `tripId`, `pickupPointId` = `""`.
+- Created in the same transaction as the decision, so it exists exactly once. A push failure never fails the decision.
+- Gateway results (paid or failed through the callback) create no notification.
+
+## 8. Payment method extension fields (super admin settings screen)
+
+Two optional fields on an INTEGRATION payment method, on top of contract §11 (`/api/superadmin/payment-methods`).
+Add them to the gateway form. A manual method rejects both (`400` on that field).
+
+| Field | In the request | In the response |
+|---|---|---|
+| `apiKey` | Paymob account API key (Settings → Account info). Optional. Omitted or `""` on PUT keeps the stored key. | Never returned. `hasApiKey: true|false` instead. |
+| `redirectionUrl` | Where Paymob sends the parent after paying. Optional, absolute URL, https in production. `null` on PUT clears it. | Returned as is. |
+
+- `apiKey` is stored encrypted like `secretKey` and `hmac`. With an `apiKey` the server confirms every successful
+  callback with Paymob's transaction inquiry before marking the payment paid; without one the inquiry is skipped
+  (the HMAC, the amount, the currency and the unique transaction id are always checked). Show `hasApiKey` on the
+  screen so the admin knows whether the inquiry runs.
+- Every Paymob setting now comes from the payment method; nothing is configured in the server environment except
+  the encryption key. A change on the screen applies to the next payment immediately.

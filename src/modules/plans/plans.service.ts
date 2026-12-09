@@ -34,6 +34,12 @@ export const plansService = {
     return buildPaginatedResult(items.map(formatPlan), total, page, limit);
   },
 
+  /** GET /plan/select (contract v1.4 §10). Plans have no status: every plan is returned. */
+  async listForSelect() {
+    const plans = await plansRepository.findForSelect();
+    return plans.map((p) => ({ id: p.id, name: p.name, nameAr: p.nameAr }));
+  },
+
   async getById(id: string) {
     const plan = await plansRepository.findById(id);
     if (!plan) throw new NotFoundError("Plan not found");

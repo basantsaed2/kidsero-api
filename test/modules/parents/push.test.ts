@@ -929,3 +929,37 @@ describe("Parent devices", () => {
     assert.equal(committed.size, 0);
   });
 });
+
+describe("Push dispatcher: payment decision notifications (extension)", () => {
+  it("sends paymentApproved with the paid plan's name (from the payment), no student, no trip", async () => {
+    const db = createFakePushDb({ deliveries: [delivery("d1", "n-pay", "tokA")], devices: [{ token: "tokA", language: "en", parentId: "par-A" }] });
+    db.notifications.set("n-pay", {
+      id: "n-pay",
+      alertType: "paymentApproved",
+      studentId: null,
+      runId: null,
+      tripId: null,
+      pickupPointId: null,
+      referenceId: "pay-1",
+      createdAt: new Date("2026-12-01T05:00:00Z"),
+      student: null,
+      pickupPoint: null,
+    } as unknown as ReturnType<typeof makeNotification>);
+    let paymentQueries = 0;
+    (db as unknown as Record<string, unknown>).payment = {
+      async findMany() {
+        paymentQueries++;
+        return [{ id: "pay-1", planName: "Pro", planNameAr: "برو" }];
+      },
+    };
+    const client = new FakeMessaging();
+    const stats = await dispatcherFor(db, client).runOnce();
+    assert.equal(stats.claimed, 1);
+    assert.equal(paymentQueries, 1);
+    const m = client.sent[0] as unknown as { notification: { title: string; body: string }; data: Record<string, string> };
+    assert.equal(m.notification.title, "Payment approved");
+    assert.match(m.notification.body, /Pro/);
+    assert.deepEqual([m.data.studentId, m.data.tripId, m.data.referenceId], ["", "", "pay-1"]);
+    assert.equal(db.deliveries[0]!.status, "sent");
+  });
+});

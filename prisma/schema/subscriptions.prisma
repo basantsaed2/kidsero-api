@@ -77,10 +77,63 @@ model Payment {
   createdAt           DateTime            @default(now()) @map("created_at")
   paidAt              DateTime?           @map("paid_at")
   updatedAt           DateTime            @updatedAt @map("updated_at")
+  // ── Contract v1.4 §11.5 ──
+  /// The method the parent paid with (null on rows created before v1.4).
+  paymentMethodId     String?             @map("payment_method_id")
+  paymentMethod       PaymentMethod?      @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
+  /// Receipt file path (manual payments only; images per §0.6).
+  receipt             String?             @db.VarChar(255)
+  rejectReason        String?             @map("reject_reason") @db.Text
+  decidedAt           DateTime?           @map("decided_at")
+  decidedByAdminId    String?             @map("decided_by_admin_id")
+  decidedByAdmin      Admin?              @relation(fields: [decidedByAdminId], references: [id], onDelete: SetNull)
+  /// Snapshot of the parent plan at subscribe time; the subscription that starts
+  /// later (approval or callback) uses it, never the current plan row.
+  planName            String?             @map("plan_name")
+  planNameAr          String?             @map("plan_name_ar")
+  durationDays        Int?                @map("duration_days")
+  includesFinancial   Boolean?            @map("includes_financial")
+  includesTracking    Boolean?            @map("includes_tracking")
   subscription        ParentSubscription?
   walletTransaction   WalletTransaction?
 
   @@index([parentId, status])
   @@index([paymobOrderId])
+  @@index([paymentMethodId, status])
+  @@index([purpose, status, createdAt])
+  @@index([decidedByAdminId])
   @@map("payments")
+}
+
+/// Payment method for parent plans (contract v1.4 §11). secretKey and hmac are
+/// stored ENCRYPTED (AES-256-GCM with PAYMENT_SECRETS_KEY) and never returned.
+/// defaultSlot is true only on the default method and NULL otherwise: its unique
+/// index makes two defaults impossible even under concurrent saves.
+model PaymentMethod {
+  id                 String              @id @default(uuid())
+  name               String
+  nameAr             String              @map("name_ar")
+  logo               String?
+  type               PaymentMethodType
+  isActive           Boolean             @map("is_active")
+  isDefault          Boolean             @default(false) @map("is_default")
+  defaultSlot        Boolean?            @unique @map("default_slot")
+  environment        PaymentEnvironment?
+  /// "v1.<iv>.<tag>.<ciphertext>" (base64url), see src/core/utils/secret-box.ts.
+  secretKeyEncrypted String?             @map("secret_key_encrypted") @db.Text
+  hmacEncrypted      String?             @map("hmac_encrypted") @db.Text
+  publicKey          String?             @map("public_key") @db.VarChar(255)
+  integrationId      String?             @map("integration_id") @db.VarChar(64)
+  callbackUrl        String?             @map("callback_url") @db.VarChar(500)
+  /// Extension: Paymob account API key for the transaction inquiry (AES-256-GCM, write-only).
+  apiKeyEncrypted    String?             @map("api_key_encrypted") @db.Text
+  /// Extension: where the gateway sends the parent after paying (absolute URL).
+  redirectionUrl     String?             @map("redirection_url") @db.VarChar(500)
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+  payments           Payment[]
+
+  @@index([type, isActive])
+  @@index([isActive, createdAt])
+  @@map("payment_methods")
 }

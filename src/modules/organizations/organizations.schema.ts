@@ -24,7 +24,8 @@ export const createOrganizationSchema = z.object({
   cityId: z.string().trim().min(1, "City ID is required"),
   countryId: z.string().trim().min(1, "Country ID is required"),
   orgTypeId: z.string().trim().min(1, "Organization type ID is required"),
-  planId: z.string().trim().min(1).nullable().optional(),
+  // Contract v1.4 §10: required on create (an id from GET /plan/select).
+  planId: z.string({ error: "planId is required" }).trim().min(1, "planId is required"),
   orgCollectCash: z.boolean(),
   status: z.enum(["active", "inActive"]),
   cuttingDate: z.string().regex(isoDateRegex, "cuttingDate must be YYYY-MM-DD").nullable().optional(),
@@ -44,7 +45,8 @@ export const updateOrganizationSchema = z.object({
   cityId: z.string().trim().min(1, "City ID cannot be empty").optional(),
   countryId: z.string().trim().min(1, "Country ID cannot be empty").optional(),
   orgTypeId: z.string().trim().min(1, "Organization type ID cannot be empty").optional(),
-  planId: z.string().trim().min(1).nullable().optional(),
+  // Contract v1.4 §10: omit keeps the plan; a plan id sets or changes it; null → 400.
+  planId: z.string({ error: "planId must be a plan id" }).trim().min(1, "planId cannot be empty").optional(),
   orgCollectCash: z.boolean().optional(),
   status: z.enum(["active", "inActive"]).optional(),
   cuttingDate: z.string().regex(isoDateRegex, "cuttingDate must be YYYY-MM-DD").nullable().optional(),

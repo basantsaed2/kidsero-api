@@ -14,6 +14,8 @@ import zoneRoutes from "./zone.routes";
 import parentRoutes from "./parent.routes";
 import parentPlanRoutes from "./parent-plan.routes";
 import payoutRoutes from "./payout.routes";
+import paymentMethodRoutes from "./payment-method.routes";
+import parentPaymentRoutes from "./parent-payment.routes";
 
 const router = Router();
 
@@ -32,5 +34,7 @@ router.use("/zones", zoneRoutes);
 router.use("/parents", parentRoutes);
 router.use("/parent-plans", parentPlanRoutes);
 router.use("/payouts", payoutRoutes);
+router.use("/payment-methods", paymentMethodRoutes);
+router.use("/parent-payments", parentPaymentRoutes);
 
 export default router;

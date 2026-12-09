@@ -220,8 +220,27 @@ async function main() {
       })
   );
 
+  await check<Array<{ id: string; name: string; nameAr: string }>>("1.7b Plan select list (v1.4 §10)", 200, () =>
+    request("GET", "/api/superadmin/plan/select", { token: saToken }),
+    (d) => {
+      if (!Array.isArray(d) || !d.some((p) => p.id === plan.id) || d.some((p) => Object.keys(p).sort().join() !== "id,name,nameAr")) {
+        throw new Error(JSON.stringify(d));
+      }
+    }
+  );
+
   const orgEmail = `org-${ts}@kidsero.test`;
   const orgPassword = "OrgPassword123!";
+  await checkNegative("1.7c Create organization without planId -> 400", 400, () =>
+    request("POST", "/api/superadmin/organization", {
+      token: saToken,
+      body: {
+        name: `NoPlan ${ts}`, nameAr: `بدون ${ts}`, email: `noplan-${ts}@kidsero.test`, phone: "+201000000001",
+        address: "a", addressAr: "a", password: orgPassword, cityId: city.id, countryId: country.id, orgTypeId: orgType.id,
+        orgCollectCash: false, status: "active",
+      },
+    })
+  );
   const org = await check<{ id: string }>(
     "1.8 Create organization",
     201,
@@ -741,12 +760,15 @@ async function main() {
         },
       })
   );
-  const trips2 = await check<Array<{ id: string }>>(
+  const trips2 = await check<Array<{ id: string; rideName: string; status: string }>>(
     "5.0f Driver GET /trips for trip 2 runId",
     200,
     () => request("GET", "/api/drivers/trips", { token: drvToken })
   );
-  const run2Id = trips2[0]!.id;
+  // The driver list holds every status (trip 1 is finished): pick trip 2 by its name.
+  const run2 = trips2.find((t) => t.rideName === `Neg Trip ${ts}` && t.status === "notStarted");
+  if (!run2) throw new Error("5.0f trip 2 run not found in the driver list");
+  const run2Id = run2.id;
 
   await checkNegative(
     "5.0g1 Afternoon start without studentIds -> 400 (v1.3 §7.2)",
@@ -1076,9 +1098,11 @@ async function main() {
   await check<{ items: Array<{ id: string }> }>("6.12c Isolation: org 2 list excludes org 1 students", 200, () =>
     request("GET", "/api/organization/students?limit=100", { token: org2Token }),
     (d) => {
-      if (d.items.some((s) => [student1.id, student2.id, studentN.id, zed.id].includes(s.id))) {
+      // student1, student2 and zed are in org 1; Nour was created by org 2 and must be listed.
+      if (d.items.some((s) => [student1.id, student2.id, zed.id].includes(s.id))) {
         throw new Error("Org 2 list leaked org 1 students");
       }
+      if (!d.items.some((s) => s.id === studentN.id)) throw new Error("Org 2 list is missing its own student Nour");
     }
   );
 
@@ -1510,8 +1534,21 @@ async function main() {
   await check<NotificationPage>("7.23 Pagination and studentId filter", 200, () =>
     request("GET", `/api/parents/notifications?studentId=${studentN.id}&limit=4&page=1`, { token: pA }),
     (d) => {
-      if (d.items.length !== 4 || d.pagination.total !== 6 || d.pagination.totalPages !== 2) throw new Error(JSON.stringify(d.pagination));
+      // Nour: 6 trip 3 notifications + the transferRequest of step 7.7f (it carries her studentId).
+      if (d.items.length !== 4 || d.pagination.total !== 7 || d.pagination.totalPages !== 2) throw new Error(JSON.stringify(d.pagination));
       if (d.items.some((n) => n.studentId !== studentN.id)) throw new Error("Filter leaked other children");
+    }
+  );
+  await check<NotificationPage>("7.23b studentId filter page 2: the remaining 3", 200, () =>
+    request("GET", `/api/parents/notifications?studentId=${studentN.id}&limit=4&page=2`, { token: pA }),
+    (d) => {
+      if (d.items.length !== 3 || d.items.some((n) => n.studentId !== studentN.id)) throw new Error(JSON.stringify(d.pagination));
+    }
+  );
+  await check<NotificationPage>("7.23c Nour has exactly one transferRequest notification", 200, () =>
+    request("GET", `/api/parents/notifications?studentId=${studentN.id}&limit=100`, { token: pA }),
+    (d) => {
+      if (d.items.filter((n) => n.alertType === "transferRequest").length !== 1) throw new Error("expected one transferRequest");
     }
   );
   await checkNegative("7.24a Parent B cannot read Nour's notifications (not linked) -> 404", 404, () =>
@@ -1577,7 +1614,8 @@ async function main() {
     includesTracking: boolean;
     status?: string;
   };
-  type SubscriptionRes = { id: string; parentPlanId: string; price: number; paymentReference: string; status: string; startDate: string; endDate: string; planName: string };
+  type SubscriptionRes = { id: string; parentPlanId: string; price: number; status: string; startDate: string; endDate: string; planName: string };
+  type SubscribeRes = { paymentId: string; status: string; amount: number; paymentMethod: { id: string; name: string; type: string }; receipt: string | null; subscription: null };
   const planBody = {
     name: `Pro ${ts}`,
     nameAr: `برو ${ts}`,
@@ -1627,80 +1665,190 @@ async function main() {
       if (d !== null) throw new Error(JSON.stringify(d));
     }
   );
-  await checkNegative("8.7 Subscribe to an inactive plan -> 404", 404, () =>
-    request("POST", "/api/parents/subscribe", { token: pA, body: { parentPlanId: hiddenPlan.id, paymentReference: `e2e-hidden-${ts}` } })
+  // Wallet charges (§9.2) are claimed by paymentReference: a development server uses the trusting
+  // verifier (any unused reference); against a production server set E2E_VERIFIED_PAYMENTS=true to skip them.
+  const paymobOn = process.env.E2E_VERIFIED_PAYMENTS === "true";
+  // v1.4 §11: a manual payment method (bank transfer), paid with a receipt and approved by the super admin.
+  const manualMethod = await check<{ id: string; type: string; isDefault: boolean; hasSecretKey: boolean }>(
+    "8.7 SA creates a manual payment method",
+    201,
+    () =>
+      request("POST", "/api/superadmin/payment-methods", {
+        token: saToken,
+        body: { name: `Bank ${ts}`, nameAr: `بنك ${ts}`, type: "manual", isActive: true, logo: fileUpload("bank.png") },
+      }),
+    (d) => {
+      if (d.type !== "manual" || d.isDefault !== false || d.hasSecretKey !== false) throw new Error(JSON.stringify(d));
+    }
   );
-  await checkNegative("8.8 Payment for a subscription with a client amount -> 400", 400, () =>
-    request("POST", "/api/parents/payments", { token: pA, body: { purpose: "subscription", parentPlanId: proPlan.id, amount: 1 } })
+  await checkNegative("8.7b Manual method with a gateway key -> 400", 400, () =>
+    request("POST", "/api/superadmin/payment-methods", {
+      token: saToken,
+      body: { name: "x", nameAr: "x", type: "manual", isActive: true, publicKey: "pk" },
+    })
   );
-  await checkNegative("8.9 Wallet payment without a financial plan -> 403 (or 503 when Paymob is off)", 403, async () => {
-    const res = await request("POST", "/api/parents/payments", { token: pA, body: { purpose: "wallet", studentId: s1.id, amount: 50 } });
-    return res.status === 503 ? { ...res, status: 403 } : res;
-  });
-
-  const payment = await request<{ id: string; amount: number; status: string; checkout?: { clientSecret: string } }>(
-    "POST",
-    "/api/parents/payments",
-    { token: pA, body: { purpose: "subscription", parentPlanId: proPlan.id } }
+  await check<Array<{ id: string }>>("8.8 Parent sees the active payment methods (no secrets)", 200, () =>
+    request("GET", "/api/parents/payment-methods", { token: pA }),
+    (d) => {
+      const text = JSON.stringify(d);
+      if (!d.some((m) => m.id === manualMethod.id) || /secret|hmac|callbackUrl/i.test(text)) throw new Error(text);
+    }
   );
-  const paymobOn = payment.status === 201;
-  if (paymobOn) {
-    await check("8.10 Paymob on: payment created with the plan amount and a checkout", 201, async () => payment, (d) => {
-      const p = d as { amount: number; status: string; checkout?: { clientSecret: string } };
-      if (p.amount !== 100.5 || p.status !== "pending" || !p.checkout?.clientSecret) throw new Error(JSON.stringify(d));
-    });
-    await check("8.11 GET own payment", 200, () => request("GET", `/api/parents/payments/${payment.body.data!.id}`, { token: pA }));
-    await checkNegative("8.12 Subscribe with an unpaid payment -> 400", 400, () =>
-      request("POST", "/api/parents/subscribe", { token: pA, body: { parentPlanId: proPlan.id, paymentReference: payment.body.data!.id } })
-    );
-    console.log("INFO 8.13+ skipped: Paymob is configured; a real paid payment is needed to subscribe.");
-  } else {
-    await check("8.10 Paymob off: POST /payments -> 503", 503, async () => payment);
-    await checkNegative("8.11 GET a payment that does not exist -> 404", 404, () =>
-      request("GET", `/api/parents/payments/missing-${ts}`, { token: pA })
-    );
-    const ref = `e2e-receipt-${ts}`;
-    const sub = await check<SubscriptionRes>("8.13 Parent A subscribes (trusting verifier, development)", 201, () =>
-      request("POST", "/api/parents/subscribe", { token: pA, body: { parentPlanId: proPlan.id, paymentReference: ref } }),
-      (d) => {
-        if (d.status !== "active" || d.price !== 100.5 || d.paymentReference !== ref || d.startDate !== today) throw new Error(JSON.stringify(d));
+  await checkNegative("8.9 Subscribe to an inactive plan -> 404", 404, () =>
+    request("POST", "/api/parents/subscribe", {
+      token: pA,
+      body: { parentPlanId: hiddenPlan.id, paymentMethodId: manualMethod.id, receipt: fileUpload("receipt.png") },
+    })
+  );
+  await checkNegative("8.10 Manual subscribe without a receipt -> 400", 400, () =>
+    request("POST", "/api/parents/subscribe", { token: pA, body: { parentPlanId: proPlan.id, paymentMethodId: manualMethod.id } })
+  );
+  await checkNegative("8.11 POST /payments for a subscription -> 400 (use /subscribe)", 400, () =>
+    request("POST", "/api/parents/payments", { token: pA, body: { purpose: "subscription", parentPlanId: proPlan.id } })
+  );
+  await checkNegative("8.12 Wallet payment without a financial plan -> 403", 403, () =>
+    request("POST", "/api/parents/payments", { token: pA, body: { purpose: "wallet", studentId: s1.id, amount: 50 } })
+  );
+  const pending = await check<SubscribeRes>("8.13 Parent A subscribes with the manual method + receipt -> pending", 201, () =>
+    request("POST", "/api/parents/subscribe", {
+      token: pA,
+      body: { parentPlanId: proPlan.id, paymentMethodId: manualMethod.id, receipt: fileUpload("receipt.png") },
+    }),
+    (d) => {
+      if (d.status !== "pending" || d.amount !== 100.5 || d.subscription !== null || !d.receipt || d.paymentMethod.type !== "manual") {
+        throw new Error(JSON.stringify(d));
       }
-    );
-    await checkNegative("8.14 Second subscribe while active -> 409", 409, () =>
-      request("POST", "/api/parents/subscribe", { token: pA, body: { parentPlanId: proPlan.id, paymentReference: `e2e-receipt2-${ts}` } })
-    );
-    await check<SubscriptionRes>("8.15 GET /subscription returns the active one", 200, () =>
-      request("GET", "/api/parents/subscription", { token: pA }),
-      (d) => {
-        if (d?.id !== sub.id) throw new Error(JSON.stringify(d));
+    }
+  );
+  await check<null>("8.13b No subscription before the approval", 200, () =>
+    request("GET", "/api/parents/subscription", { token: pA }),
+    (d) => {
+      if (d !== null) throw new Error(JSON.stringify(d));
+    }
+  );
+  await checkNegative("8.13c Pro endpoint still 403 before the approval", 403, () =>
+    request("GET", `/api/parents/wallet?studentId=${student1.id}`, { token: pA })
+  );
+  await check<{ items: Array<{ id: string; status: string; receipt: string | null }> }>(
+    "8.14 SA lists pending manual parent payments",
+    200,
+    () => request("GET", "/api/superadmin/parent-payments?status=pending&type=manual", { token: saToken }),
+    (d) => {
+      const p = d.items.find((x) => x.id === pending.paymentId);
+      if (!p || !p.receipt) throw new Error(JSON.stringify(d));
+    }
+  );
+  await checkNegative("8.14b Reject without a reason -> 400", 400, () =>
+    request("POST", `/api/superadmin/parent-payments/${pending.paymentId}/reject`, { token: saToken, body: {} })
+  );
+  await checkNegative("8.14c Delete the method while a payment is pending -> 409", 409, () =>
+    request("DELETE", `/api/superadmin/payment-methods/${manualMethod.id}`, { token: saToken })
+  );
+  type NotificationItem = { alertType: string; studentId: string | null; tripId: string | null; referenceId: string | null };
+  type PaymentStatusRes = { status: string; rejectReason: string | null; decidedAt: string | null; paymentMethod: { id: string; type: string } | null };
+  await check<{ status: string; rejectReason: string }>("8.14d SA rejects the first payment with a reason", 200, () =>
+    request("POST", `/api/superadmin/parent-payments/${pending.paymentId}/reject`, { token: saToken, body: { reason: "Receipt is unreadable" } }),
+    (d) => {
+      if (d.status !== "rejected" || d.rejectReason !== "Receipt is unreadable") throw new Error(JSON.stringify(d));
+    }
+  );
+  await check<{ items: NotificationItem[] }>("8.14e Parent A reads a paymentRejected notification (no student, referenceId = payment)", 200, () =>
+    request("GET", "/api/parents/notifications", { token: pA }),
+    (d) => {
+      const n = d.items.filter((x) => x.alertType === "paymentRejected" && x.referenceId === pending.paymentId);
+      if (n.length !== 1 || n[0]!.studentId !== null || n[0]!.tripId !== null) throw new Error(JSON.stringify(d.items));
+    }
+  );
+  await check<PaymentStatusRes>("8.14f GET /payments/{id} shows the reject reason and the method", 200, () =>
+    request("GET", `/api/parents/payments/${pending.paymentId}`, { token: pA }),
+    (d) => {
+      if (d.status !== "rejected" || d.rejectReason !== "Receipt is unreadable" || !d.decidedAt || d.paymentMethod?.id !== manualMethod.id) {
+        throw new Error(JSON.stringify(d));
       }
-    );
-    await check<ParentPlanRes>("8.16 SA edits the plan price (the subscription keeps its snapshot)", 200, () =>
-      request("PUT", `/api/superadmin/parent-plans/${proPlan.id}`, { token: saToken, body: { price: 150, name: `Pro2 ${ts}` } })
-    );
-    await check<SubscriptionRes>("8.17 Subscription unchanged after the plan edit", 200, () =>
-      request("GET", "/api/parents/subscription", { token: pA }),
-      (d) => {
-        if (d.price !== 100.5 || d.planName !== `Pro ${ts}`) throw new Error(JSON.stringify(d));
+    }
+  );
+  await checkNegative("8.14g Reject again -> 409", 409, () =>
+    request("POST", `/api/superadmin/parent-payments/${pending.paymentId}/reject`, { token: saToken, body: { reason: "again" } })
+  );
+  await checkNegative("8.14h A PDF receipt -> 400", 400, () =>
+    request("POST", "/api/parents/subscribe", {
+      token: pA,
+      body: { parentPlanId: proPlan.id, paymentMethodId: manualMethod.id, receipt: { fileName: "r.pdf", mimeType: "application/pdf", base64: "JVBERi0xLjQK" } },
+    })
+  );
+  const pending2 = await check<SubscribeRes>("8.14i Parent A sends a new receipt -> pending", 201, () =>
+    request("POST", "/api/parents/subscribe", {
+      token: pA,
+      body: { parentPlanId: proPlan.id, paymentMethodId: manualMethod.id, receipt: fileUpload("receipt2.png") },
+    })
+  );
+  await check<{ status: string }>("8.15 SA approves the payment", 200, () =>
+    request("POST", `/api/superadmin/parent-payments/${pending2.paymentId}/approve`, { token: saToken }),
+    (d) => {
+      if (d.status !== "approved") throw new Error(JSON.stringify(d));
+    }
+  );
+  await checkNegative("8.15b Approve again -> 409", 409, () =>
+    request("POST", `/api/superadmin/parent-payments/${pending2.paymentId}/approve`, { token: saToken })
+  );
+  await check<{ items: NotificationItem[] }>("8.15c Parent A reads exactly one paymentApproved notification", 200, () =>
+    request("GET", "/api/parents/notifications", { token: pA }),
+    (d) => {
+      const n = d.items.filter((x) => x.alertType === "paymentApproved" && x.referenceId === pending2.paymentId);
+      if (n.length !== 1 || n[0]!.studentId !== null) throw new Error(JSON.stringify(d.items));
+    }
+  );
+  await check<{ items: NotificationItem[] }>("8.15d The studentId filter excludes payment notifications", 200, () =>
+    request("GET", `/api/parents/notifications?studentId=${s1.id}`, { token: pA }),
+    (d) => {
+      if (d.items.some((x) => x.alertType.startsWith("payment"))) throw new Error(JSON.stringify(d.items));
+    }
+  );
+  const sub = await check<SubscriptionRes>("8.16 GET /subscription: active from today, no paymentReference", 200, () =>
+    request("GET", "/api/parents/subscription", { token: pA }),
+    (d) => {
+      if (d?.status !== "active" || d.price !== 100.5 || d.startDate !== today || "paymentReference" in d) throw new Error(JSON.stringify(d));
+    }
+  );
+  await checkNegative("8.16b Subscribe again while active -> 409", 409, () =>
+    request("POST", "/api/parents/subscribe", {
+      token: pA,
+      body: { parentPlanId: proPlan.id, paymentMethodId: manualMethod.id, receipt: fileUpload("receipt.png") },
+    })
+  );
+  await check<ParentPlanRes>("8.17 SA edits the plan price (the subscription keeps its snapshot)", 200, () =>
+    request("PUT", `/api/superadmin/parent-plans/${proPlan.id}`, { token: saToken, body: { price: 150, name: `Pro2 ${ts}` } })
+  );
+  await check<SubscriptionRes>("8.17b Subscription unchanged after the plan edit", 200, () =>
+    request("GET", "/api/parents/subscription", { token: pA }),
+    (d) => {
+      if (d.id !== sub.id || d.price !== 100.5 || d.planName !== `Pro ${ts}`) throw new Error(JSON.stringify(d));
+    }
+  );
+  await checkNegative("8.18 Delete a plan with an active subscription -> 409", 409, () =>
+    request("DELETE", `/api/superadmin/parent-plans/${proPlan.id}`, { token: saToken })
+  );
+  await check<{ items: Array<{ id: string; subscription: Record<string, unknown> | null; children: unknown[] }> }>(
+    "8.19 SA /parents?hasActivePlan=true lists Parent A with the subscription (no paymentReference)",
+    200,
+    () => request("GET", `/api/superadmin/parents?hasActivePlan=true&search=${encodeURIComponent(parentAPhone)}`, { token: saToken }),
+    (d) => {
+      const a = d.items.find((p) => p.id === parentA.user.id);
+      if (!a || a.subscription?.parentPlanId !== proPlan.id || "paymentReference" in (a.subscription ?? {}) || a.children.length < 1) {
+        throw new Error(JSON.stringify(d));
       }
-    );
-    await checkNegative("8.18 Delete a plan with an active subscription -> 409", 409, () =>
-      request("DELETE", `/api/superadmin/parent-plans/${proPlan.id}`, { token: saToken })
-    );
-    await check<{ items: Array<{ id: string; subscription: { parentPlanId: string } | null; children: unknown[] }> }>(
-      "8.19 SA /parents?hasActivePlan=true lists Parent A with the subscription",
-      200,
-      () => request("GET", `/api/superadmin/parents?hasActivePlan=true&search=${encodeURIComponent(parentAPhone)}`, { token: saToken }),
-      (d) => {
-        const a = d.items.find((p) => p.id === parentA.user.id);
-        if (!a || a.subscription?.parentPlanId !== proPlan.id || a.children.length < 1) throw new Error(JSON.stringify(d));
-      }
-    );
-  }
+    }
+  );
+  await check<{ studentId: string; walletBalance: number }>("8.19b Pro endpoint works after the approval (GET /wallet)", 200, () =>
+    request("GET", `/api/parents/wallet?studentId=${student1.id}`, { token: pA }),
+    (d) => {
+      if (d.studentId !== student1.id || typeof d.walletBalance !== "number") throw new Error(JSON.stringify(d));
+    }
+  );
   await check<{ items: Array<{ id: string }> }>("8.20 SA /parents?hasActivePlan=false excludes subscribed parents", 200, () =>
     request("GET", `/api/superadmin/parents?hasActivePlan=false&search=${encodeURIComponent(parentAPhone)}`, { token: saToken }),
     (d) => {
-      if (!paymobOn && d.items.some((p) => p.id === parentA.user.id)) throw new Error(JSON.stringify(d));
+      if (d.items.some((p) => p.id === parentA.user.id)) throw new Error(JSON.stringify(d));
     }
   );
   await check<{ summary: { parentsNum: number } }>("8.21 SA dashboard has parentsNum", 200, () =>
@@ -1718,8 +1866,14 @@ async function main() {
   await checkNegative("8.24 Org token on /api/parents/subscription -> 403", 403, () =>
     request("GET", "/api/parents/subscription", { token: orgToken })
   );
-  await checkNegative("8.25 Paymob callback with a bad HMAC -> 401 (or 503 when Paymob is off)", paymobOn ? 401 : 503, () =>
+  await checkNegative("8.25 Gateway callback with a bad HMAC / unknown payment -> 400", 400, () =>
+    request("POST", "/api/payments/callback?hmac=bad", { body: { type: "TRANSACTION", obj: { id: 1, order: { merchant_order_id: pending.paymentId } } } })
+  );
+  await checkNegative("8.25b Same on the older alias path -> 400", 400, () =>
     request("POST", "/api/payments/paymob/processed?hmac=bad", { body: { type: "TRANSACTION", obj: { id: 1 } } })
+  );
+  await checkNegative("8.26 Parent token on /api/superadmin/parent-payments -> 403", 403, () =>
+    request("GET", "/api/superadmin/parent-payments", { token: pA })
   );
 
   // ── 9. Contract v1.3 Phase 3: financial departments, bracelet, wallets, payouts ──
@@ -2008,7 +2162,7 @@ async function main() {
       "trip:status",
       (p) => p.tripId === run4Id
     );
-    const parentStatus = paymobOn ? null : socketEvent(wsParentA, "trip:status", (p) => p.tripId === run4Id);
+    const parentStatus = socketEvent(wsParentA, "trip:status", (p) => p.tripId === run4Id);
     await check("10.8 Driver starts trip 4 (HTTP)", 200, () => request("POST", "/api/drivers/trip/start", { token: drvToken, body: { tripId: run4Id } }));
     await checkSocket("10.9 Org 1 gets trip:status inProgress, stop 1 approaching", async () => {
       const p = await startStatus;
@@ -2069,6 +2223,13 @@ async function main() {
       const p = await absent;
       if (p.studentId !== student1.id || p.status !== "absent" || p.rideType !== "morning") throw new Error(JSON.stringify(p));
     });
+  }
+  // Route 3 has three stops; a trip ends only when every stop is completed (§3.5).
+  await check("10.18b Complete stop 1 (HTTP)", 200, drive("/api/drivers/trip/pickup-point/complete", { tripId: run4Id, pickupPointId: pp1.id }));
+  for (const [label, pp] of [["2", pp2], ["3", pp3]] as const) {
+    await check(`10.18c Arrive stop ${label}`, 200, drive("/api/drivers/trip/pickup-point/arrive", { tripId: run4Id, pickupPointId: pp.id }));
+    await check(`10.18d Boarding stop ${label} (nobody waits there)`, 200, drive("/api/drivers/trip/pickup-point/boarding", { tripId: run4Id, pickupPointId: pp.id, studentIds: [] }));
+    await check(`10.18e Complete stop ${label}`, 200, drive("/api/drivers/trip/pickup-point/complete", { tripId: run4Id, pickupPointId: pp.id }));
   }
   {
     const ended = socketEvent<{ tripId: string; tripStatus: string; pickupPointId: string | null; pickupPointStatus: string | null }>(

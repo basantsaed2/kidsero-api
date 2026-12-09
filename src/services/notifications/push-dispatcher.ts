@@ -54,7 +54,7 @@ export const PERMANENT_ERROR_CODES = new Set<string>([
 
 export type PushDb = Pick<
   Prisma.TransactionClient,
-  "parentPushDelivery" | "parentDevice" | "tripStudent" | "studentTransferRequest"
+  "parentPushDelivery" | "parentDevice" | "tripStudent" | "studentTransferRequest" | "payment"
 >;
 
 export interface PushLogger {
@@ -235,7 +235,7 @@ export class PushDispatcher {
     });
     const languageOf = new Map(devices.map((d) => [d.token, d.language]));
     const tripPairs = rows.flatMap((r) =>
-      r.notification.tripId
+      r.notification.tripId && r.notification.studentId
         ? [{ tripId: r.notification.tripId, studentId: r.notification.studentId }]
         : []
     );
@@ -271,18 +271,38 @@ export class PushDispatcher {
         : [];
     const orgOf = new Map(transfers.map((t) => [t.id, t.toOrganization]));
 
+    // Payment notifications (extension): the paid plan's name from the payment snapshot.
+    const paymentIds = [
+      ...new Set(
+        rows.flatMap((r) =>
+          (r.notification.alertType === "paymentApproved" || r.notification.alertType === "paymentRejected") && r.notification.referenceId
+            ? [r.notification.referenceId]
+            : []
+        )
+      ),
+    ];
+    const payments =
+      paymentIds.length > 0
+        ? await this.db.payment.findMany({
+            where: { id: { in: paymentIds } },
+            select: { id: true, planName: true, planNameAr: true },
+          })
+        : [];
+    const planOf = new Map(payments.map((p) => [p.id, p]));
+
     const messages: Message[] = rows.map((r) => {
       const n = r.notification;
       const childStop =
         (n.tripId ? childStopOf.get(`${n.tripId}:${n.studentId}`) : null) ?? n.pickupPoint;
       const org = n.referenceId ? orgOf.get(n.referenceId) : undefined;
+      const plan = n.referenceId ? planOf.get(n.referenceId) : undefined;
       return buildPushMessage({
         token: r.token,
         language: languageOf.get(r.token),
         notificationId: n.id,
         alertType: n.alertType,
         studentId: n.studentId,
-        studentName: n.student.name,
+        studentName: n.student?.name ?? null,
         tripId: n.runId,
         pickupPointId: n.pickupPointId,
         referenceId: n.referenceId,
@@ -291,6 +311,8 @@ export class PushDispatcher {
         childStopNameAr: childStop?.pickupPointNameAr ?? null,
         organizationName: org?.name ?? null,
         organizationNameAr: org?.nameAr ?? null,
+        planName: plan?.planName ?? null,
+        planNameAr: plan?.planNameAr ?? null,
       });
     });
 
