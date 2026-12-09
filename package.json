@@ -9,6 +9,7 @@
     "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && prisma generate && tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
     "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "docs:openapi": "tsx scripts/generate-openapi.ts",
     "e2e": "tsx scripts/e2e-flow.ts",
