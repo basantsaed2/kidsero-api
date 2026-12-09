@@ -12,10 +12,10 @@ export const purchaseInclude = {
 export type PurchaseWithItems = Prisma.PurchaseGetPayload<{ include: typeof purchaseInclude }>;
 
 export const purchasesRepository = {
-  /** The bracelet's student, only when the student is in `organizationId`. */
-  findStudentByBracelet(tx: Tx, braceletNfcId: string, organizationId: string) {
+  /** The student with this studentCode (v1.5 §12.2), only when the student is in `organizationId`. */
+  findStudentByCode(tx: Tx, studentCode: string, organizationId: string) {
     return tx.student.findFirst({
-      where: { braceletNfcId, organizationId },
+      where: { studentCode, organizationId },
       select: { id: true, name: true, studentCode: true, walletBalance: true },
     });
   },

@@ -31,7 +31,6 @@ function formatStudent(student: {
   studentCode: string;
   studentImage: string | null;
   zone: { name: string; nameAr: string } | null;
-  braceletNfcId: string | null;
   walletBalance: Prisma.Decimal;
 }) {
   return {
@@ -45,25 +44,9 @@ function formatStudent(student: {
     parentNum: student.parentNum,
     studentCode: student.studentCode,
     studentImage: fileStorage.getPublicUrl(student.studentImage),
-    // Contract v1.3 §6.2 (walletBalance is read-only here).
-    braceletNfcId: student.braceletNfcId,
+    // Contract v1.3 §6.2 (read-only). v1.5: no bracelet field, the bracelet carries studentCode.
     walletBalance: moneyToNumber(student.walletBalance),
   };
-}
-
-export const BRACELET_TAKEN_MESSAGE = "braceletNfcId already exists";
-const braceletConflict = () =>
-  new ConflictError(BRACELET_TAKEN_MESSAGE, [{ field: "braceletNfcId", message: BRACELET_TAKEN_MESSAGE }]);
-
-function isBraceletViolation(err: unknown): boolean {
-  if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== "P2002") return false;
-  return JSON.stringify(err.meta ?? {}).includes("bracelet");
-}
-
-async function assertBraceletFree(braceletNfcId: string | null | undefined, studentId?: string) {
-  if (!braceletNfcId) return;
-  const other = await studentsRepository.findByBracelet(braceletNfcId);
-  if (other && other.id !== studentId) throw braceletConflict();
 }
 
 export function formatStudentCode(seq: number): string {
@@ -114,7 +97,6 @@ export const studentsService = {
 
   async create(organizationId: string, input: CreateStudentInput) {
     await assertZoneInOrgCity(organizationId, input.zoneId);
-    await assertBraceletFree(input.braceletNfcId);
 
     const imagePath = input.studentImage
       ? await fileStorage.save("students", input.studentImage, "studentImage")
@@ -135,17 +117,12 @@ export const studentsService = {
           zoneId: input.zoneId,
           parentNum: input.parentNum,
           studentImage: imagePath,
-          braceletNfcId: input.braceletNfcId ?? null,
         });
 
         return formatStudent(created);
       } catch (err) {
         const isUniqueViolation =
           err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
-        if (isBraceletViolation(err)) {
-          if (imagePath) await fileStorage.delete(imagePath);
-          throw braceletConflict();
-        }
         if (isUniqueViolation && attempt < maxRetries - 1) {
           continue;
         }
@@ -169,7 +146,6 @@ export const studentsService = {
     if (input.zoneId !== undefined) {
       await assertZoneInOrgCity(organizationId, input.zoneId);
     }
-    await assertBraceletFree(input.braceletNfcId, id);
 
     const nextImage = await replaceFileOnUpdate(
       "students",
@@ -187,15 +163,9 @@ export const studentsService = {
     if (input.studentImage !== undefined && input.studentImage !== null) {
       updateData.studentImage = nextImage;
     }
-    if (input.braceletNfcId !== undefined) updateData.braceletNfcId = input.braceletNfcId;
 
-    try {
-      const updated = await studentsRepository.update(organizationId, id, updateData);
-      return formatStudent(updated);
-    } catch (err) {
-      if (isBraceletViolation(err)) throw braceletConflict();
-      throw err;
-    }
+    const updated = await studentsRepository.update(organizationId, id, updateData);
+    return formatStudent(updated);
   },
 
   /**

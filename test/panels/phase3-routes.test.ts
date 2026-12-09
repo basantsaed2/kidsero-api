@@ -134,7 +134,7 @@ describe("Phase 3 routes over HTTP", () => {
   });
 
   it("POST /pay: 400 without a valid body or Idempotency-Key; same key replays the stored response; another body → 422", async () => {
-    const body = { braceletNfcId: "NFC-1", items: [{ productId: "pJuice", variationId: "vSmall", quantity: 2 }] };
+    const body = { studentCode: "STU-0001", items: [{ productId: "pJuice", variationId: "vSmall", quantity: 2 }] };
     assert.equal((await req("POST", "/api/financial/pay", { token: tokens.financial, body: { ...body, items: [] } })).status, 400);
     assert.equal(
       (await req("POST", "/api/financial/pay", { token: tokens.financial, body: { ...body, items: [{ ...body.items[0], quantity: 0 }] } })).status,
@@ -167,7 +167,7 @@ describe("Phase 3 routes over HTTP", () => {
 
     // A failed payment stores no key: the same key can be retried after fixing the cause.
     const failKey = { "Idempotency-Key": "pay-key-0002" };
-    const tooMuch = { braceletNfcId: "NFC-1", items: [{ productId: "pJuice", variationId: "vLarge", quantity: 3 }] };
+    const tooMuch = { studentCode: "STU-0001", items: [{ productId: "pJuice", variationId: "vLarge", quantity: 3 }] };
     assert.equal((await req("POST", "/api/financial/pay", { token: tokens.financial, body: tooMuch, headers: failKey })).status, 400);
     assert.equal(db.t("IdempotencyKey").length, 1);
   });
@@ -218,7 +218,7 @@ describe("Phase 3 routes over HTTP", () => {
   it("parent purchases: history of a linked child with snapshots; 404 for another child", async () => {
     await req("POST", "/api/financial/pay", {
       token: tokens.financial,
-      body: { braceletNfcId: "NFC-1", items: [{ productId: "pChips", variationId: "vChips", quantity: 2 }] },
+      body: { studentCode: "STU-0001", items: [{ productId: "pChips", variationId: "vChips", quantity: 2 }] },
       headers: { "Idempotency-Key": "pay-key-0003" },
     });
     const r = await req("GET", "/api/parents/purchases?studentId=s1", { token: tokens.parentPro });
@@ -235,7 +235,7 @@ describe("Phase 3 routes over HTTP", () => {
     assert.equal((await req("GET", "/api/financial/dashboard", { token: tokens.financial })).status, 400);
     await req("POST", "/api/financial/pay", {
       token: tokens.financial,
-      body: { braceletNfcId: "NFC-1", items: [{ productId: "pJuice", variationId: "vSmall", quantity: 1 }, { productId: "pChips", variationId: "vChips", quantity: 1 }] },
+      body: { studentCode: "STU-0001", items: [{ productId: "pJuice", variationId: "vSmall", quantity: 1 }, { productId: "pChips", variationId: "vChips", quantity: 1 }] },
       headers: { "Idempotency-Key": "pay-key-0004" },
     });
     const today = new Date().toISOString().slice(0, 10);

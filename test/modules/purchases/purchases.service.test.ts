@@ -1,18 +1,19 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../../../src/core/errors/app-error";
-import { purchasesService } from "../../../src/modules/purchases/purchases.service";
+import { purchasesService, STUDENT_CODE_NOT_FOUND_MESSAGE } from "../../../src/modules/purchases/purchases.service";
+import { paySchema } from "../../../src/modules/purchases/purchases.schema";
 import { reconcile } from "../../../src/modules/ledger/reconcile";
 import { prisma } from "../../../src/prisma/client";
 import { FakeFinanceDb } from "../../helpers/fake-finance-db";
 import { money, seedFinance } from "../../helpers/finance-seed";
 
 /** Contract v1.3 §8.5: POST /api/financial/pay. */
-describe("Bracelet payment (contract v1.3 §8.5)", () => {
+describe("Bracelet payment by studentCode (contract v1.3 §8.5, v1.5 §12.2)", () => {
   let db: FakeFinanceDb;
   const actor = { panel: "financial" as const, id: "dIn" };
-  const pay = (items: Array<{ productId: string; variationId: string; quantity: number }>, nfc = "NFC-1", dept = "dIn", org = "oA") =>
-    purchasesService.pay({ panel: "financial", id: dept }, dept, org, { braceletNfcId: nfc, items });
+  const pay = (items: Array<{ productId: string; variationId: string; quantity: number }>, code = "STU-0001", dept = "dIn", org = "oA") =>
+    purchasesService.pay({ panel: "financial", id: dept }, dept, org, { studentCode: code, items });
 
   const student = (id: string) => db.t("Student").find((s) => s.id === id)!;
   const dept = (id: string) => db.t("FinancialDepartment").find((d) => d.id === id)!;
@@ -69,14 +70,33 @@ describe("Bracelet payment (contract v1.3 §8.5)", () => {
     assert.deepEqual(await reconcile(prisma), []);
   });
 
-  it("404 when the bracelet is unknown or the student is in another organization", async () => {
-    await assert.rejects(() => pay([{ productId: "pJuice", variationId: "vSmall", quantity: 1 }], "NFC-404"), NotFoundError);
-    await assert.rejects(() => pay([{ productId: "pJuice", variationId: "vSmall", quantity: 1 }], "NFC-3"), NotFoundError);
+  it("v1.5 body: studentCode is required; the old braceletNfcId key is rejected (strict)", () => {
+    const items = [{ productId: "pJuice", variationId: "vSmall", quantity: 1 }];
+    assert.ok(paySchema.safeParse({ studentCode: " STU-0001 ", items }).success);
+    const old = paySchema.safeParse({ braceletNfcId: "NFC-1", items });
+    assert.equal(old.success, false);
+    const fields = old.success ? [] : old.error.issues.map((i) => (i.path.length ? i.path.join(".") : (i as { keys?: string[] }).keys?.join())).sort();
+    assert.deepEqual(fields, ["braceletNfcId", "studentCode"]);
+  });
+
+  it("the student found by studentCode pays (the code is trimmed)", async () => {
+    const body = paySchema.parse({ studentCode: "  STU-0001  ", items: [{ productId: "pJuice", variationId: "vSmall", quantity: 1 }] });
+    const out = await purchasesService.pay({ panel: "financial", id: "dIn" }, "dIn", "oA", body);
+    assert.equal(out.student.id, "s1");
+    assert.equal(out.student.studentCode, "STU-0001");
+  });
+
+  it("404 when the studentCode is unknown or the student is in another organization", async () => {
+    await assert.rejects(
+      () => pay([{ productId: "pJuice", variationId: "vSmall", quantity: 1 }], "STU-9404"),
+      (e: unknown) => e instanceof NotFoundError && e.message === STUDENT_CODE_NOT_FOUND_MESSAGE
+    );
+    await assert.rejects(() => pay([{ productId: "pJuice", variationId: "vSmall", quantity: 1 }], "STU-0003"), NotFoundError);
   });
 
   it("403 Pro plan required when no linked parent has an active financial plan; one Pro parent is enough", async () => {
     await assert.rejects(
-      () => pay([{ productId: "pJuice", variationId: "vSmall", quantity: 1 }], "NFC-2"),
+      () => pay([{ productId: "pJuice", variationId: "vSmall", quantity: 1 }], "STU-0002"),
       (e: unknown) => e instanceof ForbiddenError && e.message === "Pro plan required"
     );
     // s1 has par1 (Pro) and par2 (free): allowed.
@@ -172,8 +192,8 @@ describe("Bracelet payment (contract v1.3 §8.5)", () => {
 
   it("isolation: a department can only sell its own products to students of its organization", async () => {
     // dB (oB) cannot charge s1 (oA) even with its own product.
-    await assert.rejects(() => pay([{ productId: "pB", variationId: "vB", quantity: 1 }], "NFC-1", "dB", "oB"), NotFoundError);
-    const out = await pay([{ productId: "pB", variationId: "vB", quantity: 1 }], "NFC-3", "dB", "oB");
+    await assert.rejects(() => pay([{ productId: "pB", variationId: "vB", quantity: 1 }], "STU-0001", "dB", "oB"), NotFoundError);
+    const out = await pay([{ productId: "pB", variationId: "vB", quantity: 1 }], "STU-0003", "dB", "oB");
     assert.equal(out.studentWalletBalance, 16);
     void actor;
   });

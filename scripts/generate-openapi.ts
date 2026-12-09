@@ -4456,23 +4456,14 @@ const paths: JsonObject = {
     description: "JWT Bearer token returned from /api/financial/login (panel financial, sub = department id)",
   };
 
-  // Student gains the bracelet and a read-only wallet balance.
+  // Student gains a read-only wallet balance. v1.5 §12.1: no bracelet field;
+  // the bracelet is programmed with the server-generated studentCode.
   const student = schemas.Student as { required: string[]; properties: JsonObject };
-  student.properties.braceletNfcId = { type: "string", nullable: true, maxLength: 64, description: "Unique platform-wide (409 on duplicate)" };
   student.properties.walletBalance = { ...money("Read-only; changed only by wallet charges and bracelet payments"), readOnly: true };
-  student.required.push("braceletNfcId", "walletBalance");
-  for (const p of ["/api/organization/students", "/api/organization/students/{id}"]) {
-    const item = paths[p] as Record<string, { requestBody?: { content: { "application/json": { schema: { properties: JsonObject } } } } }>;
-    for (const op of [item.post, item.put]) {
-      if (op?.requestBody) {
-        op.requestBody.content["application/json"].schema.properties.braceletNfcId = {
-          type: "string",
-          nullable: true,
-          maxLength: 64,
-          description: "NFC bracelet id; unique (409). walletBalance is read-only and ignored.",
-        };
-      }
-    }
+  student.required.push("walletBalance");
+  if (student.properties.studentCode && typeof student.properties.studentCode === "object") {
+    (student.properties.studentCode as JsonObject).description =
+      "Server-generated on the first create, unique, read-only. v1.5: also the value programmed on the payment bracelet (plain NDEF text).";
   }
 
   const namePair = { id: { type: "string" }, name: { type: "string" }, nameAr: { type: "string" } };
@@ -4925,17 +4916,17 @@ const paths: JsonObject = {
     "/api/financial/pay": {
       post: {
         tags: [ft("Pay")],
-        summary: "Charge a student's bracelet (one transaction)",
+        summary: "Charge a student's wallet by studentCode (one transaction)",
         description:
-          "Contract v1.3 §8.5. Check order: 400 body, 404 bracelet, 403 Pro plan required, 403 Purchase blocked, 400 inactive or foreign variation, 400 Insufficient balance. The wallet is decremented with a conditional update and is never overdrawn.",
+          "Contract v1.3 §8.5 and v1.5 §12.2: the student is found by studentCode (read from the bracelet as NDEF text, or typed) and must be in the department's organization. braceletNfcId is no longer accepted (400, strict body). Check order: 400 body, 404 student code (unknown or another organization), 403 Pro plan required, 403 Purchase blocked, 400 inactive or foreign variation, 400 Insufficient balance. The wallet is decremented with a conditional update and is never overdrawn.",
         parameters: [idemHeader(true)],
         requestBody: jsonBody(
           {
             type: "object",
             additionalProperties: false,
-            required: ["braceletNfcId", "items"],
+            required: ["studentCode", "items"],
             properties: {
-              braceletNfcId: { type: "string", maxLength: 64 },
+              studentCode: { type: "string", maxLength: 191, description: "The student's studentCode (v1.5)" },
               items: {
                 type: "array",
                 minItems: 1,
@@ -4953,7 +4944,7 @@ const paths: JsonObject = {
               },
             },
           },
-          { braceletNfcId: "04A2B3C4D5", items: [{ productId: "p1", variationId: "v1", quantity: 2 }] }
+          { studentCode: "STU-0001", items: [{ productId: "p1", variationId: "v1", quantity: 2 }] }
         ),
         responses: { ...createdResponse(envelope(ref("PayResult"), payExample)), ...errorResponses([400, 401, 403, 404, 409, 422]) },
       },

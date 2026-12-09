@@ -139,7 +139,6 @@ describe("Phase 7A: Vehicles, Drivers, Coordinators, Students", () => {
         parentNum: data.parentNum,
         studentCode: data.studentCode,
         studentImage: null,
-        braceletNfcId: data.braceletNfcId,
         walletBalance: new Prisma.Decimal("12.50"),
         zone: { name: "Nasr City", nameAr: "مدينة نصر" },
       };
@@ -156,9 +155,9 @@ describe("Phase 7A: Vehicles, Drivers, Coordinators, Students", () => {
     assert.equal(attempts, 2);
     assert.deepEqual(codesTried, ["STU-0010", "STU-0011"]);
     assert.equal(student.studentCode, "STU-0011");
-    // Contract v1.3 §6.2: read-only wallet as a number, bracelet null when not sent.
+    // Contract v1.3 §6.2: read-only wallet as a number; v1.5: no bracelet field.
     assert.equal(student.walletBalance, 12.5);
-    assert.equal(student.braceletNfcId, null);
+    assert.ok(!("braceletNfcId" in student));
   });
 
   it("keeps existing vehicle images when omitted/null and replaces + deletes old file on FileUpload", async () => {

@@ -96,7 +96,7 @@ const ACCESSORS: Record<string, string> = {
 /** Unique indexes: [fields] (compound key name = fields joined by "_"). */
 const UNIQUES: Record<string, string[][]> = {
   FinancialDepartment: [["phone"]],
-  Student: [["braceletNfcId"], ["studentCode"]],
+  Student: [["studentCode"]],
   Parent: [["phone"]],
   ParentStudent: [["parentId", "studentId"]],
   PurchaseBlock: [["parentId", "studentId", "targetKey"]],
@@ -120,7 +120,7 @@ const DEFAULTS: Record<string, () => Row> = {
   Product: () => ({ isActive: true, image: null }),
   ProductVariation: () => ({ isActive: true }),
   Payout: () => ({ status: "pending", note: null, rejectReason: null, decidedAt: null, decidedByAdminId: null }),
-  Student: () => ({ walletBalance: new Prisma.Decimal(0), braceletNfcId: null, organizationId: null }),
+  Student: () => ({ walletBalance: new Prisma.Decimal(0), organizationId: null }),
   WalletTransaction: () => ({ paymentId: null, purchaseId: null, parentId: null }),
   Payment: () => ({ status: "pending", claimedAt: null, claimedRef: null, paidAt: null, currency: "EGP", paymobTransactionId: null }),
   IdempotencyKey: () => ({ responseStatus: null, responseBody: null }),

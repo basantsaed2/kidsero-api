@@ -16,7 +16,7 @@ describe("Reconciliation (npm run reconcile)", () => {
     db = new FakeFinanceDb().install();
     seedFinance(db);
     await purchasesService.pay({ panel: "financial", id: "dIn" }, "dIn", "oA", {
-      braceletNfcId: "NFC-1",
+      studentCode: "STU-0001",
       items: [{ productId: "pJuice", variationId: "vLarge", quantity: 2 }],
     });
     const p = await payoutsService.request({ panel: "organization", id: "oA" }, "dIn", { amount: 10 }, "organization");

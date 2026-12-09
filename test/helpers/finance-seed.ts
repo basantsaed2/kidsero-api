@@ -9,8 +9,8 @@ const D = (v: string | number) => new Prisma.Decimal(v);
  * dIn catalog: cDrinks → pJuice (vSmall 10.10, vLarge 15.00, vOff inactive),
  *              cSnacks → pChips (vChips 7.25), pOff (inactive product, vPOff 3).
  * dB catalog:  cB → pB (vB 4).
- * Students: s1 (oA, NFC-1, wallet 50.00, parents par1 Pro-financial + par2 none),
- *           s2 (oA, NFC-2, wallet 100.00, parent par3 tracking-only), s3 (oB, NFC-3, wallet 20.00, parent par4 Pro).
+ * Students: s1 (oA, STU-0001, wallet 50.00, parents par1 Pro-financial + par2 none),
+ *           s2 (oA, STU-0002, wallet 100.00, parent par3 tracking-only), s3 (oB, STU-0003, wallet 20.00, parent par4 Pro).
  */
 export function seedFinance(db: FakeFinanceDb) {
   db.seed("Organization", [
@@ -42,9 +42,9 @@ export function seedFinance(db: FakeFinanceDb) {
     { id: "vB", productId: "pB", name: "Blue", nameAr: "أزرق", price: D("4.00"), isActive: true },
   ]);
   db.seed("Student", [
-    { id: "s1", organizationId: "oA", name: "Ahmed", studentCode: "STU-0001", braceletNfcId: "NFC-1", walletBalance: D("50.00") },
-    { id: "s2", organizationId: "oA", name: "Mona", studentCode: "STU-0002", braceletNfcId: "NFC-2", walletBalance: D("100.00") },
-    { id: "s3", organizationId: "oB", name: "Omar", studentCode: "STU-0003", braceletNfcId: "NFC-3", walletBalance: D("20.00") },
+    { id: "s1", organizationId: "oA", name: "Ahmed", studentCode: "STU-0001", walletBalance: D("50.00") },
+    { id: "s2", organizationId: "oA", name: "Mona", studentCode: "STU-0002", walletBalance: D("100.00") },
+    { id: "s3", organizationId: "oB", name: "Omar", studentCode: "STU-0003", walletBalance: D("20.00") },
   ]);
   // Opening balances come from charges, so the ledgers reconcile.
   db.seed("WalletTransaction", [

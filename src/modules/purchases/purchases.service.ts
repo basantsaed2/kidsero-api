@@ -15,7 +15,8 @@ import { ParentPurchasesQuery, PayInput } from "./purchases.schema";
 
 export const PURCHASE_BLOCKED_MESSAGE = "Purchase blocked";
 export const INSUFFICIENT_BALANCE_MESSAGE = "Insufficient balance";
-export const BRACELET_NOT_FOUND_MESSAGE = "Bracelet not found";
+/** v1.5 §12.2: unknown studentCode, or the student is not in this organization. */
+export const STUDENT_CODE_NOT_FOUND_MESSAGE = "Student not found";
 
 const itemOut = (i: PurchaseWithItems["items"][number]) => ({
   productName: i.productName,
@@ -57,7 +58,7 @@ const invalidItems = (message: string) => new BadRequestError(message, [{ field:
 export const purchasesService = {
   /**
    * POST /api/financial/pay (contract v1.3 §8.5). ONE transaction:
-   * bracelet (404) → Pro plan of a linked parent (403) → blocks (403) →
+   * studentCode (404, v1.5) → Pro plan of a linked parent (403) → blocks (403) →
    * product / variation checks (400) → conditional wallet debit
    * (walletBalance >= total, else 400 "Insufficient balance") → department
    * credit → purchase with snapshots → sale + purchase ledger rows → audit →
@@ -67,8 +68,8 @@ export const purchasesService = {
   async pay(actor: AuditActor, departmentId: string, organizationId: string, input: PayInput, idempotency?: IdempotencyHandle) {
     return prisma.$transaction((tx) =>
       runIdempotent(tx, idempotency, 201, async () => {
-        const student = await purchasesRepository.findStudentByBracelet(tx, input.braceletNfcId, organizationId);
-        if (!student) throw new NotFoundError(BRACELET_NOT_FOUND_MESSAGE);
+        const student = await purchasesRepository.findStudentByCode(tx, input.studentCode, organizationId);
+        if (!student) throw new NotFoundError(STUDENT_CODE_NOT_FOUND_MESSAGE);
 
         if (!(await subscriptionsService.anyLinkedParentHasFeature(student.id, "financial", tx))) {
           throw new ForbiddenError(PRO_PLAN_REQUIRED_MESSAGE);

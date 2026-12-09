@@ -12,7 +12,7 @@ describe("Financial app catalog (contract v1.3 §8.3, §8.4)", () => {
   let db: FakeFinanceDb;
   const sell = (variationId: string, productId: string) =>
     purchasesService.pay({ panel: "financial", id: "dIn" }, "dIn", "oA", {
-      braceletNfcId: "NFC-1",
+      studentCode: "STU-0001",
       items: [{ productId, variationId, quantity: 1 }],
     });
 

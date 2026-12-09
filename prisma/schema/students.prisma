@@ -15,8 +15,6 @@ model Student {
   zone                Zone?                    @relation(fields: [zoneId], references: [id], onDelete: Restrict)
   parentNum           String                   @map("parent_num")
   studentImage        String?                  @map("student_image")
-  /// Contract v1.3 §6.2: NFC id of the bracelet, unique platform-wide, set by the organization.
-  braceletNfcId       String?                  @unique @map("bracelet_nfc_id") @db.VarChar(64)
   /// Contract v1.3 §6.2: changed only by a parent charge or a department sale.
   walletBalance       Decimal                  @default(0) @map("wallet_balance") @db.Decimal(12, 2)
   createdAt           DateTime                 @default(now()) @map("created_at")

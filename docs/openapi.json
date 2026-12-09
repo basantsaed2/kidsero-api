@@ -10511,12 +10511,6 @@
                       }
                     ],
                     "nullable": true
-                  },
-                  "braceletNfcId": {
-                    "type": "string",
-                    "nullable": true,
-                    "maxLength": 64,
-                    "description": "NFC bracelet id; unique (409). walletBalance is read-only and ignored."
                   }
                 }
               },
@@ -10757,12 +10751,6 @@
                       }
                     ],
                     "nullable": true
-                  },
-                  "braceletNfcId": {
-                    "type": "string",
-                    "nullable": true,
-                    "maxLength": 64,
-                    "description": "NFC bracelet id; unique (409). walletBalance is read-only and ignored."
                   }
                 }
               },
@@ -24705,8 +24693,8 @@
         "tags": [
           "Financial App / Pay"
         ],
-        "summary": "Charge a student's bracelet (one transaction)",
-        "description": "Contract v1.3 §8.5. Check order: 400 body, 404 bracelet, 403 Pro plan required, 403 Purchase blocked, 400 inactive or foreign variation, 400 Insufficient balance. The wallet is decremented with a conditional update and is never overdrawn.",
+        "summary": "Charge a student's wallet by studentCode (one transaction)",
+        "description": "Contract v1.3 §8.5 and v1.5 §12.2: the student is found by studentCode (read from the bracelet as NDEF text, or typed) and must be in the department's organization. braceletNfcId is no longer accepted (400, strict body). Check order: 400 body, 404 student code (unknown or another organization), 403 Pro plan required, 403 Purchase blocked, 400 inactive or foreign variation, 400 Insufficient balance. The wallet is decremented with a conditional update and is never overdrawn.",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -24729,13 +24717,14 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
-                  "braceletNfcId",
+                  "studentCode",
                   "items"
                 ],
                 "properties": {
-                  "braceletNfcId": {
+                  "studentCode": {
                     "type": "string",
-                    "maxLength": 64
+                    "maxLength": 191,
+                    "description": "The student's studentCode (v1.5)"
                   },
                   "items": {
                     "type": "array",
@@ -24767,7 +24756,7 @@
                 }
               },
               "example": {
-                "braceletNfcId": "04A2B3C4D5",
+                "studentCode": "STU-0001",
                 "items": [
                   {
                     "productId": "p1",
@@ -27771,7 +27760,6 @@
           "parentNum",
           "studentCode",
           "studentImage",
-          "braceletNfcId",
           "walletBalance"
         ],
         "properties": {
@@ -27805,19 +27793,14 @@
           "studentCode": {
             "type": "string",
             "readOnly": true,
-            "example": "STU-0001"
+            "example": "STU-0001",
+            "description": "Server-generated on the first create, unique, read-only. v1.5: also the value programmed on the payment bracelet (plain NDEF text)."
           },
           "studentImage": {
             "type": "string",
             "format": "uri",
             "nullable": true,
             "readOnly": true
-          },
-          "braceletNfcId": {
-            "type": "string",
-            "nullable": true,
-            "maxLength": 64,
-            "description": "Unique platform-wide (409 on duplicate)"
           },
           "walletBalance": {
             "type": "number",

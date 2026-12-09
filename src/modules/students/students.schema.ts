@@ -10,9 +10,11 @@ export const studentListQuerySchema = z.object({
   zoneId: z.string().trim().min(1).optional(),
 });
 
-/** Contract v1.3 §6.2: NFC id of the bracelet, unique platform-wide. walletBalance is never accepted. */
-const braceletNfcIdSchema = z.string().trim().min(1, "braceletNfcId cannot be empty").max(64, "braceletNfcId must be at most 64 characters");
-
+/**
+ * Contract v1.5 §12.1: there is no bracelet field on the student (the bracelet
+ * carries the server-generated studentCode). studentCode and walletBalance are
+ * never accepted; unknown keys are stripped like on the other student bodies.
+ */
 export const createStudentSchema = z.object({
   name: z.string().trim().min(1, "Name is required"),
   grade: z.string().trim().min(1, "Grade is required"),
@@ -20,7 +22,6 @@ export const createStudentSchema = z.object({
   zoneId: z.string().trim().min(1, "Zone ID is required"),
   parentNum: z.string().trim().min(1, "Parent phone is required"),
   studentImage: fileUploadSchema.nullable().optional(),
-  braceletNfcId: braceletNfcIdSchema.nullable().optional(),
 });
 
 export const updateStudentSchema = z.object({
@@ -30,8 +31,6 @@ export const updateStudentSchema = z.object({
   zoneId: z.string().trim().min(1, "Zone ID cannot be empty").optional(),
   parentNum: z.string().trim().min(1, "Parent phone cannot be empty").optional(),
   studentImage: fileUploadSchema.nullable().optional(),
-  /** null removes the bracelet. */
-  braceletNfcId: braceletNfcIdSchema.nullable().optional(),
 });
 
 /** GET /students/existing — name or exact studentCode; empty search → []. */

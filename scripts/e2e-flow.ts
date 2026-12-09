@@ -367,7 +367,7 @@ async function main() {
       })
   );
 
-  const student1 = await check<{ id: string }>(
+  const student1 = await check<{ id: string; studentCode: string }>(
     "2.7 Create student 1",
     201,
     () =>
@@ -1901,11 +1901,12 @@ async function main() {
   await checkNegative("9.4 Org 2 cannot see org 1 department -> 404", 404, () =>
     request("GET", `/api/organization/financial-departments/${fd.id}`, { token: org2Token })
   );
-  const bracelet = `NFC-${ts}`;
-  await check<{ braceletNfcId: string }>("9.5 Org sets the bracelet of student 1", 200, () =>
-    request("PUT", `/api/organization/students/${student1.id}`, { token: orgToken, body: { braceletNfcId: bracelet } }),
+  // v1.5 §12: the bracelet carries the student's studentCode; the student has no bracelet field.
+  const bracelet = student1.studentCode;
+  await check<Record<string, unknown>>("9.5 Student 1 has a studentCode and no braceletNfcId (v1.5)", 200, () =>
+    request("GET", `/api/organization/students/${student1.id}`, { token: orgToken }),
     (d) => {
-      if (d.braceletNfcId !== bracelet) throw new Error(JSON.stringify(d));
+      if (d.studentCode !== bracelet || "braceletNfcId" in d) throw new Error(JSON.stringify(d));
     }
   );
   const fdLogin = await check<{ token: string }>("9.6 Financial department login", 200, () =>
@@ -1939,7 +1940,7 @@ async function main() {
     request("POST", "/api/financial/payouts", { token: fT, body: { amount: 1 } })
   );
   const payBody = {
-    braceletNfcId: bracelet,
+    studentCode: bracelet,
     items: [
       { productId: prod.id, variationId: vLarge.id, quantity: 2 },
       { productId: prod.id, variationId: vSmall.id, quantity: 1 },
@@ -1992,7 +1993,7 @@ async function main() {
     await checkNegative("9.25 Insufficient balance -> 400", 400, () =>
       request("POST", "/api/financial/pay", {
         token: fT,
-        body: { braceletNfcId: bracelet, items: [{ productId: prod.id, variationId: vLarge.id, quantity: 10 }] },
+        body: { studentCode: bracelet, items: [{ productId: prod.id, variationId: vLarge.id, quantity: 10 }] },
         headers: { "Idempotency-Key": `pay-big-${ts}` },
       })
     );
