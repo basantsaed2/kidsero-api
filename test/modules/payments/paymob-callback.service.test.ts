@@ -256,7 +256,8 @@ describe("Gateway callback (contract v1.4 §11.5)", () => {
     assert.equal(db.payments.get("pay-2")!.status, "refunded");
   });
 
-  it("wallet charge payments go through the same callback: paid, no subscription", async () => {
+  it("wallet charge payments go through the same callback: paid, wallet credited, no subscription", async () => {
+    db.students.set("st-1", { id: "st-1", name: "Ahmed", walletBalance: new Prisma.Decimal("50.00") });
     db.payments.set("w-1", {
       ...db.payments.get("pay-1")!,
       id: "w-1",
@@ -266,9 +267,11 @@ describe("Gateway callback (contract v1.4 §11.5)", () => {
       paymobOrderId: "x",
     });
     const r = await handlePaymentCallback(signed(callbackObj({}, "w-1")));
-    assert.equal(r.data.outcome, "paid");
+    assert.equal(r.data.outcome, "paid, wallet charged");
     assert.equal(db.payments.get("w-1")!.status, "paid");
-    assert.equal(db.payments.get("w-1")!.claimedAt, null, "claimed later by POST /wallet/charge");
+    assert.ok(db.payments.get("w-1")!.claimedAt !== null);
+    assert.equal(String(db.students.get("st-1")!.walletBalance), "1050");
+    assert.equal(db.walletTransactions.length, 1);
     assert.equal(db.subscriptions.length, 0);
   });
 

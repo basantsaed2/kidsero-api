@@ -14,6 +14,7 @@ import { subscriptionsRepository } from "../subscriptions/subscriptions.reposito
 import { formatSubscription } from "../subscriptions/subscriptions.service";
 import { createPaymentNotification } from "../../services/notifications/parent-notifications";
 import { kickPushDispatch } from "../../services/notifications/push-dispatcher";
+import { creditWalletFromPayment } from "../wallets/wallets.service";
 import { AdminPaymentRow, parentPaymentsRepository } from "./parent-payments.repository";
 import { AdminParentPaymentListQuery, SubscribeInput } from "./parent-payments.schema";
 
@@ -61,6 +62,7 @@ function formatSubscribeResponse(
 export function formatAdminPayment(p: AdminPaymentRow) {
   return {
     id: p.id,
+    purpose: p.purpose,
     status: p.status,
     amount: moneyToNumber(p.amount),
     receipt: p.paymentMethod?.type === "integration" ? null : receiptUrl(p),
@@ -68,13 +70,16 @@ export function formatAdminPayment(p: AdminPaymentRow) {
     decidedAt: p.decidedAt,
     rejectReason: p.rejectReason,
     parent: { id: p.parent.id, name: p.parent.name, phone: p.parent.phone },
-    parentPlan: {
-      id: p.parentPlanId,
-      name: p.planName ?? p.parentPlan?.name ?? null,
-      nameAr: p.planNameAr ?? p.parentPlan?.nameAr ?? null,
-      // The price the parent pays is the plan price snapshotted on the payment.
-      price: moneyToNumber(p.amount),
-    },
+    parentPlan: p.parentPlanId
+      ? {
+          id: p.parentPlanId,
+          name: p.planName ?? p.parentPlan?.name ?? null,
+          nameAr: p.planNameAr ?? p.parentPlan?.nameAr ?? null,
+          // The price the parent pays is the plan price snapshotted on the payment.
+          price: moneyToNumber(p.amount),
+        }
+      : null,
+    student: p.student ? { id: p.student.id, name: p.student.name, studentCode: p.student.studentCode } : null,
     paymentMethod: p.paymentMethod
       ? { id: p.paymentMethod.id, name: p.paymentMethod.name, nameAr: p.paymentMethod.nameAr, type: p.paymentMethod.type }
       : null,
@@ -166,24 +171,28 @@ export const parentPaymentsService = {
     return formatSubscribeResponse(payment, method, null, checkout);
   },
 
-  /** GET /api/superadmin/parent-payments (§11.5): subscription payments only. */
+  /** GET /api/superadmin/parent-payments (§11.5): subscription and wallet payments. */
   async listForAdmin(query: AdminParentPaymentListQuery) {
     const { page, limit, skip } = parsePagination(query as Record<string, unknown>);
-    const { items, total } = await parentPaymentsRepository.findManyForAdmin({ skip, take: limit, status: query.status, type: query.type });
+    const { items, total } = await parentPaymentsRepository.findManyForAdmin({
+      skip,
+      take: limit,
+      status: query.status,
+      type: query.type,
+      purpose: query.purpose,
+    });
     return buildPaginatedResult(items.map(formatAdminPayment), total, page, limit);
   },
 
   /**
    * POST /parent-payments/{id}/approve. Only a manual payment in pending (409
-   * otherwise). One transaction: lock the parent, 409 if it already has an
-   * active subscription (the payment stays pending), conditional update
-   * pending → approved, start the subscription on the approval day, and the
-   * paymentApproved notification (extension) with its push outbox rows. The
-   * push is sent after the commit and can never fail the approval.
+   * otherwise). Supports both subscription and wallet payments.
    */
   async approve(adminId: string, id: string) {
     const first = await prisma.payment.findUnique({ where: { id } });
-    if (!first || first.purpose !== "subscription") throw new NotFoundError("Payment not found");
+    if (!first || (first.purpose !== "subscription" && first.purpose !== "wallet")) {
+      throw new NotFoundError("Payment not found");
+    }
 
     await prisma.$transaction(async (tx) => {
       await subscriptionsRepository.lockParent(tx, first.parentId);
@@ -193,21 +202,42 @@ export const parentPaymentsService = {
       if (!p || method?.type !== "manual" || p.status !== "pending") {
         throw new ConflictError("Only a pending manual payment can be approved");
       }
-      const today = getTodayDate();
-      if (await subscriptionsRepository.findActive(p.parentId, today, tx)) throw new ConflictError(PARENT_ALREADY_ACTIVE);
 
       const now = new Date();
-      const subscriptionId = randomUUID();
-      const res = await parentPaymentsRepository.decide(tx, id, "pending", {
-        status: "approved",
-        decidedAt: now,
-        decidedByAdminId: adminId,
-        claimedAt: now,
-        claimedRef: subscriptionId,
-      });
-      if (res.count !== 1) throw new ConflictError("Only a pending manual payment can be approved");
-      await startSubscriptionFromPayment(tx, p, subscriptionId, today);
-      await createPaymentNotification(tx, { parentId: p.parentId, paymentId: p.id, alertType: "paymentApproved" });
+      if (p.purpose === "subscription") {
+        const today = getTodayDate();
+        if (await subscriptionsRepository.findActive(p.parentId, today, tx)) throw new ConflictError(PARENT_ALREADY_ACTIVE);
+
+        const subscriptionId = randomUUID();
+        const res = await parentPaymentsRepository.decide(tx, id, "pending", {
+          status: "approved",
+          decidedAt: now,
+          decidedByAdminId: adminId,
+          claimedAt: now,
+          claimedRef: subscriptionId,
+        });
+        if (res.count !== 1) throw new ConflictError("Only a pending manual payment can be approved");
+        await startSubscriptionFromPayment(tx, p, subscriptionId, today);
+        await createPaymentNotification(tx, { parentId: p.parentId, paymentId: p.id, alertType: "paymentApproved" });
+      } else {
+        if (!p.studentId) throw new ConflictError("Wallet payment is missing studentId");
+        const walletTxId = randomUUID();
+        const res = await parentPaymentsRepository.decide(tx, id, "pending", {
+          status: "approved",
+          decidedAt: now,
+          decidedByAdminId: adminId,
+          claimedAt: now,
+          claimedRef: walletTxId,
+        });
+        if (res.count !== 1) throw new ConflictError("Only a pending manual payment can be approved");
+        await creditWalletFromPayment(
+          tx,
+          { id: p.id, parentId: p.parentId, studentId: p.studentId, amount: p.amount },
+          { panel: "superadmin", id: adminId },
+          walletTxId
+        );
+        await createPaymentNotification(tx, { parentId: p.parentId, paymentId: p.id, alertType: "paymentApproved" });
+      }
     });
     kickPushDispatch();
 
@@ -222,7 +252,9 @@ export const parentPaymentsService = {
    */
   async reject(adminId: string, id: string, reason: string) {
     const p = await prisma.payment.findUnique({ where: { id } });
-    if (!p || p.purpose !== "subscription") throw new NotFoundError("Payment not found");
+    if (!p || (p.purpose !== "subscription" && p.purpose !== "wallet")) {
+      throw new NotFoundError("Payment not found");
+    }
     const method = p.paymentMethodId ? await paymentMethodsRepository.findById(p.paymentMethodId) : null;
     if (method?.type !== "manual" || p.status !== "pending") {
       throw new ConflictError("Only a pending manual payment can be rejected");

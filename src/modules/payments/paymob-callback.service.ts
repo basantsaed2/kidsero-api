@@ -9,6 +9,7 @@ import { paymentMethodsRepository } from "../payment-methods/payment-methods.rep
 import { storedApiKey, storedHmac } from "../payment-methods/payment-methods.service";
 import { subscriptionsRepository } from "../subscriptions/subscriptions.repository";
 import { startSubscriptionFromPayment } from "../parent-payments/parent-payments.service";
+import { creditWalletFromPayment } from "../wallets/wallets.service";
 
 /**
  * Public gateway callback (contract v1.4 §11.5): POST /api/payments/callback
@@ -178,6 +179,7 @@ export async function handlePaymentCallback(input: { hmac: unknown; body: unknow
       // have been created, extended or expired since the callback started.
       let subscriptionId: string | null = null;
       let extend: { id: string; endDate: string } | null = null;
+      let walletTxId: string | null = null;
       if (payment.purpose === "subscription") {
         const active = await subscriptionsRepository.findActive(payment.parentId, today, tx);
         if (active) {
@@ -186,8 +188,11 @@ export async function handlePaymentCallback(input: { hmac: unknown; body: unknow
         } else {
           subscriptionId = randomUUID();
         }
+      } else if (payment.purpose === "wallet" && payment.studentId) {
+        walletTxId = randomUUID();
       }
 
+      const claimedRef = subscriptionId ?? walletTxId;
       const res = await tx.payment.updateMany({
         where: { id: payment.id, status: { in: OPEN_STATUSES }, paymobTransactionId: null },
         data: {
@@ -195,7 +200,7 @@ export async function handlePaymentCallback(input: { hmac: unknown; body: unknow
           paidAt: now,
           paymobTransactionId: txId,
           paymobOrderId: orderId,
-          ...(subscriptionId ? { claimedAt: now, claimedRef: subscriptionId } : {}),
+          ...(claimedRef ? { claimedAt: now, claimedRef } : {}),
         },
       });
       if (res.count !== 1) return "no change";
@@ -209,6 +214,15 @@ export async function handlePaymentCallback(input: { hmac: unknown; body: unknow
       if (subscriptionId) {
         await startSubscriptionFromPayment(tx, payment, subscriptionId, today);
         return "paid, subscription started";
+      }
+      if (walletTxId && payment.studentId) {
+        await creditWalletFromPayment(
+          tx,
+          { id: payment.id, parentId: payment.parentId, studentId: payment.studentId, amount: payment.amount },
+          { panel: "parent", id: payment.parentId },
+          walletTxId
+        );
+        return "paid, wallet charged";
       }
       return "paid";
     });

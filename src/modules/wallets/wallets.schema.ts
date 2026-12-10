@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { dateSchema, endNotBeforeStart } from "../../core/utils/date-range";
+import { fileUploadSchema } from "../../core/utils/file-storage";
 import { positiveMoneySchema } from "../../core/utils/money";
 
 const studentId = z.string({ error: "studentId is required" }).trim().min(1, "studentId is required");
@@ -7,16 +8,16 @@ const studentId = z.string({ error: "studentId is required" }).trim().min(1, "st
 /** GET /api/parents/wallet (contract v1.3 §9.2). */
 export const walletQuerySchema = z.object({ studentId });
 
-/** POST /api/parents/wallet/charge (§9.2). */
+/** POST /api/parents/wallet/charge: uses paymentMethodId (manual with receipt, or integration). */
 export const walletChargeSchema = z
   .object({
     studentId,
     amount: positiveMoneySchema("Amount"),
-    paymentReference: z
-      .string({ error: "paymentReference is required" })
+    paymentMethodId: z
+      .string({ error: "paymentMethodId is required" })
       .trim()
-      .min(1, "paymentReference is required")
-      .max(191, "paymentReference is too long"),
+      .min(1, "paymentMethodId is required"),
+    receipt: fileUploadSchema.nullable().optional(),
   })
   .strict();
 

@@ -226,7 +226,7 @@ describe("Parent plan payments (contract v1.4 §11.5)", () => {
       assert.equal(db.subscriptions[0]!.paymentId, paymentId, "the payment id is the reference");
     });
 
-    it("approve: 409 when not a pending manual payment (approved, rejected, integration); 404 unknown or wallet", async () => {
+    it("approve: 409 when not a pending manual payment (approved, rejected, integration); 404 unknown; approves manual wallet payment", async () => {
       const a = await manual();
       await parentPaymentsService.approve("sa-1", a.paymentId);
       await expectError(parentPaymentsService.approve("sa-1", a.paymentId), 409);
@@ -237,8 +237,23 @@ describe("Parent plan payments (contract v1.4 §11.5)", () => {
       const c = await integration();
       await expectError(parentPaymentsService.approve("sa-1", c.paymentId), 409);
       await expectError(parentPaymentsService.approve("sa-1", "missing"), 404);
-      db.payments.set("w1", { id: "w1", parentId: "par-1", purpose: "wallet", status: "pending", amount: new Prisma.Decimal(5), createdAt: new Date() });
-      await expectError(parentPaymentsService.approve("sa-1", "w1"), 404);
+
+      db.students.set("st-1", { id: "st-1", name: "Ahmed", studentCode: "STU-0001", walletBalance: new Prisma.Decimal(10) });
+      db.payments.set("w1", {
+        id: "w1",
+        parentId: "par-1",
+        purpose: "wallet",
+        studentId: "st-1",
+        paymentMethodId: "pm-manual",
+        status: "pending",
+        amount: new Prisma.Decimal(5),
+        createdAt: new Date(),
+      });
+      const approvedWallet = await parentPaymentsService.approve("sa-1", "w1");
+      assert.equal(approvedWallet.status, "approved");
+      assert.equal(approvedWallet.purpose, "wallet");
+      assert.equal(String(db.students.get("st-1")!.walletBalance), "15");
+      assert.equal(db.walletTransactions.length, 1);
     });
 
     it("approve: 409 when the parent already has an active subscription; the payment stays pending", async () => {
@@ -285,26 +300,29 @@ describe("Parent plan payments (contract v1.4 §11.5)", () => {
       await expectError(parentPaymentsService.reject("sa-1", c.paymentId, "x"), 409);
     });
 
-    it("GET /parent-payments: subscription payments only, filters by status and type, §11.5 item shape", async () => {
+    it("GET /parent-payments: lists subscription and wallet payments, filters by status, type and purpose, §11.5 item shape", async () => {
       const m = await manual();
       const i = await integration("par-2");
-      db.payments.set("w1", { id: "w1", parentId: "par-1", purpose: "wallet", status: "processing", amount: new Prisma.Decimal(5), paymentMethodId: "pm-card", createdAt: new Date() });
+      db.students.set("st-1", { id: "st-1", name: "Ahmed", studentCode: "STU-0001", walletBalance: new Prisma.Decimal(10) });
+      db.payments.set("w1", { id: "w1", parentId: "par-1", purpose: "wallet", studentId: "st-1", status: "processing", amount: new Prisma.Decimal(5), paymentMethodId: "pm-card", createdAt: new Date() });
 
       const all = await parentPaymentsService.listForAdmin({});
-      assert.equal(all.pagination.total, 2);
-      const ids = all.items.map((x) => x.id).sort();
+      assert.equal(all.pagination.total, 3);
+      const subOnly = await parentPaymentsService.listForAdmin({ purpose: "subscription" });
+      assert.equal(subOnly.pagination.total, 2);
+      const ids = subOnly.items.map((x) => x.id).sort();
       assert.deepEqual(ids, [i.paymentId, m.paymentId].sort());
 
       const manualOnly = await parentPaymentsService.listForAdmin({ type: "manual" });
       assert.deepEqual(manualOnly.items.map((x) => x.id), [m.paymentId]);
       const item = manualOnly.items[0]!;
-      assert.deepEqual(Object.keys(item).sort(), ["amount", "createdAt", "decidedAt", "id", "parent", "parentPlan", "paymentMethod", "receipt", "rejectReason", "status"]);
+      assert.deepEqual(Object.keys(item).sort(), ["amount", "createdAt", "decidedAt", "id", "parent", "parentPlan", "paymentMethod", "purpose", "receipt", "rejectReason", "status", "student"]);
       assert.deepEqual(item.parent, { id: "par-1", name: "Hassan Ali", phone: "+201222222222" });
       assert.deepEqual(item.parentPlan, { id: "pp1", name: "Pro", nameAr: "برو", price: 100 });
       assert.deepEqual(item.paymentMethod, { id: "pm-manual", name: "Bank transfer", nameAr: "تحويل بنكي", type: "manual" });
       assert.match(String(item.receipt), /receipts\/file-1\.png$/);
 
-      const processing = await parentPaymentsService.listForAdmin({ status: "processing" });
+      const processing = await parentPaymentsService.listForAdmin({ status: "processing", purpose: "subscription" });
       assert.deepEqual(processing.items.map((x) => x.id), [i.paymentId]);
       assert.equal(processing.items[0]!.receipt, null, "receipt is null for an integration payment");
     });

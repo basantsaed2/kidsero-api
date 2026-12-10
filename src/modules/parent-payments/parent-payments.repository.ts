@@ -1,4 +1,4 @@
-import { PaymentMethodType, PaymentStatus, Prisma } from "@prisma/client";
+import { PaymentMethodType, PaymentPurpose, PaymentStatus, Prisma } from "@prisma/client";
 import { prisma } from "../../prisma/client";
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -6,15 +6,24 @@ type Db = Prisma.TransactionClient | typeof prisma;
 export const adminPaymentInclude = {
   parent: { select: { id: true, name: true, phone: true } },
   parentPlan: { select: { id: true, name: true, nameAr: true, price: true } },
+  student: { select: { id: true, name: true, studentCode: true } },
   paymentMethod: { select: { id: true, name: true, nameAr: true, type: true } },
 } satisfies Prisma.PaymentInclude;
 
 export type AdminPaymentRow = Prisma.PaymentGetPayload<{ include: typeof adminPaymentInclude }>;
 
 export const parentPaymentsRepository = {
-  /** Subscription payments only (never wallet payments). */
-  async findManyForAdmin(opts: { skip: number; take: number; status?: PaymentStatus | undefined; type?: PaymentMethodType | undefined }) {
-    const where: Prisma.PaymentWhereInput = { purpose: "subscription" };
+  /** Subscription and wallet payments. */
+  async findManyForAdmin(opts: {
+    skip: number;
+    take: number;
+    status?: PaymentStatus | undefined;
+    type?: PaymentMethodType | undefined;
+    purpose?: PaymentPurpose | undefined;
+  }) {
+    const where: Prisma.PaymentWhereInput = {
+      purpose: opts.purpose ?? { in: ["subscription", "wallet"] },
+    };
     if (opts.status) where.status = opts.status;
     if (opts.type) where.paymentMethod = { type: opts.type };
     const [items, total] = await Promise.all([

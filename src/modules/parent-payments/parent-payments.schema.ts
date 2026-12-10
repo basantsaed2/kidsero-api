@@ -21,6 +21,7 @@ export const adminParentPaymentListQuerySchema = z.object({
   // §11.5 lists six statuses; refunded (gateway refund/void) is accepted as an extension.
   status: z.enum([...PARENT_PAYMENT_STATUSES, "refunded"]).optional(),
   type: z.enum(["manual", "integration"]).optional(),
+  purpose: z.enum(["subscription", "wallet"]).optional(),
 });
 
 /** POST /api/superadmin/parent-payments/{id}/reject. */
