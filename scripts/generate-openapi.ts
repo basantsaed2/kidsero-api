@@ -4612,7 +4612,7 @@ const paths: JsonObject = {
     },
     "/api/parents/attendance": {
       get: {
-        tags: ["Parent App"],
+        tags: ["Parent App / Attendance"],
         summary: "Attendance of a linked child on a date (one row per trip)",
         description: "Contract v1.3 §9.6. No Pro check. 404 if the child is not linked. Empty array when nothing is marked.",
         parameters: [
@@ -4642,7 +4642,7 @@ const paths: JsonObject = {
     },
     "/api/parents/transfer-requests": {
       get: {
-        tags: ["Parent App"],
+        tags: ["Parent App / Transfers"],
         summary: "Pending transfer requests for linked children",
         description: "Contract v1.3 §9.7. No Pro check.",
         responses: {
@@ -4653,7 +4653,7 @@ const paths: JsonObject = {
     },
     "/api/parents/transfer-requests/{id}/accept": {
       post: {
-        tags: ["Parent App"],
+        tags: ["Parent App / Transfers"],
         summary: "Accept a transfer request (the student moves)",
         description:
           "Contract v1.3 §9.7. No body. Only a linked parent; the first decision stands (the other parent gets 409). 404 if not for one of this parent's children. 409: not pending, the student is on an inProgress trip of the current organization, or the requesting organization is inactive / the zone no longer exists (the request becomes canceled).",
@@ -4666,7 +4666,7 @@ const paths: JsonObject = {
     },
     "/api/parents/transfer-requests/{id}/reject": {
       post: {
-        tags: ["Parent App"],
+        tags: ["Parent App / Transfers"],
         summary: "Reject a transfer request (the student stays)",
         description: "Contract v1.3 §9.7. No body. Same rules as accept.",
         parameters: [pathParam("id")],
