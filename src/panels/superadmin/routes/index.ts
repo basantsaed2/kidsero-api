@@ -9,6 +9,7 @@ import invoiceRoutes from "./invoice.routes";
 import organizationRoutes from "./organization.routes";
 import vehicleTypeRoutes from "./vehicle-type.routes";
 import planRoutes from "./plan.routes";
+import subscriberRoutes from "./subscriber.routes";
 import settingsRoutes from "./settings.routes";
 import zoneRoutes from "./zone.routes";
 import parentRoutes from "./parent.routes";
@@ -30,6 +31,7 @@ router.use("/organization", invoiceRoutes); // /organization/invoice/:orgId & /o
 router.use("/organization", organizationRoutes);
 router.use("/vehicle/type", vehicleTypeRoutes);
 router.use("/plan", planRoutes);
+router.use("/subscribers", subscriberRoutes);
 router.use("/settings", settingsRoutes);
 router.use("/zones", zoneRoutes);
 router.use("/parents", parentRoutes);

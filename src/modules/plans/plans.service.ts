@@ -1,4 +1,5 @@
 import { ConflictError, NotFoundError } from "../../core/errors/app-error";
+import { fileStorage } from "../../core/utils/file-storage";
 import { buildPaginatedResult, parsePagination } from "../../core/utils/pagination";
 import { plansRepository } from "./plans.repository";
 import { CreatePlanInput, UpdatePlanInput } from "./plans.schema";
@@ -68,5 +69,32 @@ export const plansService = {
 
     await plansRepository.delete(id);
     return {};
+  },
+
+  async listSubscribers() {
+    const { subscribers, organizationsWithoutPlan } =
+      await plansRepository.findSubscribersAndUnsubscribedOrgs();
+
+    return {
+      subscribers: subscribers.map((org) => ({
+        id: org.id,
+        name: org.name,
+        nameAr: org.nameAr,
+        email: org.email,
+        phone: org.phone,
+        logo: fileStorage.getPublicUrl(org.logo),
+        status: org.status,
+        plan: org.plan ? formatPlan(org.plan) : null,
+      })),
+      organizationsWithoutPlan: organizationsWithoutPlan.map((org) => ({
+        id: org.id,
+        name: org.name,
+        nameAr: org.nameAr,
+        email: org.email,
+        phone: org.phone,
+        logo: fileStorage.getPublicUrl(org.logo),
+        status: org.status,
+      })),
+    };
   },
 };

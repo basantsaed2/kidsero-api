@@ -56,4 +56,46 @@ export const plansRepository = {
   delete(id: string) {
     return prisma.plan.delete({ where: { id } });
   },
+
+  async findSubscribersAndUnsubscribedOrgs() {
+    const orgSelect = {
+      id: true,
+      name: true,
+      nameAr: true,
+      email: true,
+      phone: true,
+      logo: true,
+      status: true,
+    } as const;
+
+    const [subscribers, organizationsWithoutPlan] = await Promise.all([
+      prisma.organization.findMany({
+        where: { planId: { not: null } },
+        select: {
+          ...orgSelect,
+          plan: {
+            select: {
+              id: true,
+              name: true,
+              nameAr: true,
+              pricePerStudent: true,
+              pricePerVehicle: true,
+              features: true,
+              featuresAr: true,
+              freeStudentLimit: true,
+              freeVehicleLimit: true,
+            },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.organization.findMany({
+        where: { planId: null },
+        select: orgSelect,
+        orderBy: { createdAt: "desc" },
+      }),
+    ]);
+
+    return { subscribers, organizationsWithoutPlan };
+  },
 };

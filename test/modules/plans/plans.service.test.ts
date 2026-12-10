@@ -38,4 +38,43 @@ describe("School plans (contract v1.4 §10)", () => {
     await plansService.remove("p1");
     assert.equal(deleted, 1);
   });
+
+  it("GET /plan/subscribers: returns subscribers with their plan and organizations without a plan", async () => {
+    def("organization", {
+      findMany: async (args: { where?: { planId?: unknown } }) => {
+        if (args.where?.planId === null) {
+          return [{ id: "org-2", name: "No Plan School", nameAr: "مدرسة بدون باقة", email: "no@school.test", phone: "010", logo: null, status: "active" }];
+        }
+        return [
+          {
+            id: "org-1",
+            name: "Subscribed School",
+            nameAr: "مدرسة مشتركة",
+            email: "sub@school.test",
+            phone: "011",
+            logo: null,
+            status: "active",
+            plan: {
+              id: "p1",
+              name: "Pro",
+              nameAr: "برو",
+              pricePerStudent: 10,
+              pricePerVehicle: 50,
+              features: ["Tracking"],
+              featuresAr: ["تتبع"],
+              freeStudentLimit: 5,
+              freeVehicleLimit: 1,
+            },
+          },
+        ];
+      },
+    });
+
+    const result = await plansService.listSubscribers();
+    assert.equal(result.subscribers.length, 1);
+    assert.equal(result.subscribers[0]!.id, "org-1");
+    assert.equal(result.subscribers[0]!.plan?.name, "Pro");
+    assert.equal(result.organizationsWithoutPlan.length, 1);
+    assert.equal(result.organizationsWithoutPlan[0]!.id, "org-2");
+  });
 });
