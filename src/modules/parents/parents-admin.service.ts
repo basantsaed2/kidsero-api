@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../prisma/client";
 import { fileStorage } from "../../core/utils/file-storage";
+import { moneyToNumber } from "../../core/utils/money";
 import { buildPaginatedResult, parsePagination } from "../../core/utils/pagination";
 import { getTodayDate } from "../trips/trip-dates";
 import { activeSubscriptionWhere } from "../subscriptions/subscriptions.repository";
@@ -41,6 +42,7 @@ export const parentsAdminService = {
                   id: true,
                   name: true,
                   studentCode: true,
+                  walletBalance: true,
                   organization: { select: { name: true, nameAr: true } },
                 },
               },
@@ -56,20 +58,30 @@ export const parentsAdminService = {
       prisma.parent.count({ where }),
     ]);
 
-    const items = rows.map((p) => ({
-      id: p.id,
-      name: p.name,
-      phone: p.phone,
-      image: fileStorage.getPublicUrl(p.image),
-      children: p.children.map(({ student: s }) => ({
-        id: s.id,
-        name: s.name,
-        studentCode: s.studentCode,
-        organizationName: s.organization?.name ?? null,
-        organizationNameAr: s.organization?.nameAr ?? null,
-      })),
-      subscription: p.subscriptions[0] ? formatAdminSubscription(p.subscriptions[0]) : null,
-    }));
+    const items = rows.map((p) => {
+      const walletAmount = p.children.reduce(
+        (sum, { student: s }) => sum.add(s.walletBalance ?? 0),
+        new Prisma.Decimal(0)
+      );
+      return {
+        id: p.id,
+        name: p.name,
+        phone: p.phone,
+        image: fileStorage.getPublicUrl(p.image),
+        wallet: {
+          amount: moneyToNumber(walletAmount),
+        },
+        children: p.children.map(({ student: s }) => ({
+          id: s.id,
+          name: s.name,
+          studentCode: s.studentCode,
+          walletBalance: moneyToNumber(s.walletBalance ?? 0),
+          organizationName: s.organization?.name ?? null,
+          organizationNameAr: s.organization?.nameAr ?? null,
+        })),
+        subscription: p.subscriptions[0] ? formatAdminSubscription(p.subscriptions[0]) : null,
+      };
+    });
 
     return buildPaginatedResult(items, total, page, limit);
   },

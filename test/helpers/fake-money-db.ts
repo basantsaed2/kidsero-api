@@ -51,6 +51,9 @@ export class FakeMoneyDb {
   paymentMethods = new Map<string, Row>();
   links: Array<{ parentId: string; studentId: string }> = [];
   parents = new Map<string, Row>();
+  students = new Map<string, Row>();
+  walletTransactions: Row[] = [];
+  auditLogs: Row[] = [];
   notifications: Row[] = [];
   devices: Array<{ parentId: string; token: string }> = [];
   deliveries: Row[] = [];
@@ -93,6 +96,7 @@ export class FakeMoneyDb {
     const out: Row = { ...row };
     if (include.parent) out.parent = this.parents.get(row.parentId as string) ?? null;
     if (include.parentPlan) out.parentPlan = row.parentPlanId ? this.plans.get(row.parentPlanId as string) ?? null : null;
+    if (include.student) out.student = row.studentId ? this.students.get(row.studentId as string) ?? null : null;
     if (include.paymentMethod) out.paymentMethod = row.paymentMethodId ? this.paymentMethods.get(row.paymentMethodId as string) ?? null : null;
     return out;
   }
@@ -288,6 +292,31 @@ export class FakeMoneyDb {
           pendingPayments.set(cur.id as string, next);
           apply(() => db.payments.set(cur.id as string, next));
           return { count: 1 };
+        },
+      },
+      student: {
+        findUnique: async ({ where }: { where: { id: string } }) => db.students.get(where.id) ?? null,
+        updateMany: async ({ where, data }: { where: { id: string; walletBalance?: { lte?: Prisma.Decimal } }; data: { walletBalance: { increment: Prisma.Decimal } } }) => {
+          const s = db.students.get(where.id);
+          if (!s) return { count: 0 };
+          const cur = new Prisma.Decimal((s.walletBalance as Prisma.Decimal | number | string) ?? 0);
+          if (where.walletBalance?.lte && cur.gt(where.walletBalance.lte)) return { count: 0 };
+          const next = { ...s, walletBalance: cur.add(data.walletBalance.increment) };
+          apply(() => db.students.set(where.id, next));
+          return { count: 1 };
+        },
+      },
+      walletTransaction: {
+        create: async ({ data }: { data: Row }) => {
+          const row = { createdAt: new Date(), ...data };
+          apply(() => db.walletTransactions.push(row));
+          return row;
+        },
+      },
+      auditLog: {
+        createMany: async ({ data }: { data: Row[] }) => {
+          apply(() => db.auditLogs.push(...data));
+          return { count: data.length };
         },
       },
     };

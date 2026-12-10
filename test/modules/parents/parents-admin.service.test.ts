@@ -25,8 +25,8 @@ describe("Super admin GET /parents (contract v1.3 §5.2)", () => {
               phone: "+201222222222",
               image: null,
               children: [
-                { student: { id: "s1", name: "Ahmed", studentCode: "STU-0001", organization: { name: "Future School", nameAr: "مدرسة المستقبل" } } },
-                { student: { id: "s2", name: "Zed", studentCode: "STU-0002", organization: null } },
+                { student: { id: "s1", name: "Ahmed", studentCode: "STU-0001", walletBalance: 50, organization: { name: "Future School", nameAr: "مدرسة المستقبل" } } },
+                { student: { id: "s2", name: "Zed", studentCode: "STU-0002", walletBalance: 25.5, organization: null } },
               ],
               subscriptions: [
                 {
@@ -65,9 +65,10 @@ describe("Super admin GET /parents (contract v1.3 §5.2)", () => {
       name: "Hassan",
       phone: "+201222222222",
       image: null,
+      wallet: { amount: 75.5 },
       children: [
-        { id: "s1", name: "Ahmed", studentCode: "STU-0001", organizationName: "Future School", organizationNameAr: "مدرسة المستقبل" },
-        { id: "s2", name: "Zed", studentCode: "STU-0002", organizationName: null, organizationNameAr: null },
+        { id: "s1", name: "Ahmed", studentCode: "STU-0001", walletBalance: 50, organizationName: "Future School", organizationNameAr: "مدرسة المستقبل" },
+        { id: "s2", name: "Zed", studentCode: "STU-0002", walletBalance: 25.5, organizationName: null, organizationNameAr: null },
       ],
       subscription: {
         parentPlanId: "pp1",
