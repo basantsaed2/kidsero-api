@@ -48,6 +48,14 @@ export const addExistingStudentSchema = z.object({
   zoneId: z.string().trim().min(1, "Zone ID is required"),
 });
 
+export const adminStudentListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  search: z.string().trim().optional(),
+  organizationId: z.string().trim().min(1).optional(),
+});
+
 export type CreateStudentInput = z.infer<typeof createStudentSchema>;
 export type UpdateStudentInput = z.infer<typeof updateStudentSchema>;
 export type AddExistingStudentInput = z.infer<typeof addExistingStudentSchema>;
+export type AdminStudentListQuery = z.infer<typeof adminStudentListQuerySchema>;
