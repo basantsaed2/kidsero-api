@@ -1828,15 +1828,67 @@ async function main() {
   await checkNegative("8.18 Delete a plan with an active subscription -> 409", 409, () =>
     request("DELETE", `/api/superadmin/parent-plans/${proPlan.id}`, { token: saToken })
   );
-  await check<{ items: Array<{ id: string; subscription: Record<string, unknown> | null; children: unknown[] }> }>(
-    "8.19 SA /parents?hasActivePlan=true lists Parent A with the subscription (no paymentReference)",
+  await check<{ items: Array<{ id: string; wallet?: { amount: number }; subscription: Record<string, unknown> | null; children: unknown[] }> }>(
+    "8.19 SA /parents?hasActivePlan=true lists Parent A with wallet and subscription (no paymentReference)",
     200,
     () => request("GET", `/api/superadmin/parents?hasActivePlan=true&search=${encodeURIComponent(parentAPhone)}`, { token: saToken }),
     (d) => {
       const a = d.items.find((p) => p.id === parentA.user.id);
-      if (!a || a.subscription?.parentPlanId !== proPlan.id || "paymentReference" in (a.subscription ?? {}) || a.children.length < 1) {
+      if (
+        !a ||
+        !a.wallet ||
+        typeof a.wallet.amount !== "number" ||
+        a.subscription?.parentPlanId !== proPlan.id ||
+        "paymentReference" in (a.subscription ?? {}) ||
+        a.children.length < 1
+      ) {
         throw new Error(JSON.stringify(d));
       }
+    }
+  );
+  await check<{ items: Array<{ id: string; organizationId: string | null; organization: { id: string; name: string } | null }> }>(
+    "8.19a SA /students lists all students with their organization details",
+    200,
+    () => request("GET", `/api/superadmin/students?search=${encodeURIComponent(student1.studentCode)}`, { token: saToken }),
+    (d) => {
+      const s = d.items.find((x) => x.id === student1.id);
+      if (!s || s.organizationId !== org.id || s.organization?.id !== org.id) {
+        throw new Error(JSON.stringify(d));
+      }
+    }
+  );
+  await check<{ subscribers: Array<{ id: string; plan: { id: string } | null }>; organizationsWithoutPlan: unknown[] }>(
+    "8.19aa SA /subscribers returns subscribers with plan and organizationsWithoutPlan",
+    200,
+    () => request("GET", "/api/superadmin/subscribers", { token: saToken }),
+    (d) => {
+      if (
+        !Array.isArray(d.subscribers) ||
+        !Array.isArray(d.organizationsWithoutPlan) ||
+        !d.subscribers.some((s) => s.id === org.id && s.plan?.id === plan.id)
+      ) {
+        throw new Error(JSON.stringify(d));
+      }
+    }
+  );
+  await check<Array<{ id: string; name: string; nameAr: string }>>(
+    "8.19aba SA /subscribers/plans returns plan select list",
+    200,
+    () => request("GET", "/api/superadmin/subscribers/plans", { token: saToken }),
+    (d) => {
+      if (!Array.isArray(d) || !d.some((p) => p.id === plan.id)) throw new Error(JSON.stringify(d));
+    }
+  );
+  await check<{ id: string; plan: { id: string } | null }>(
+    "8.19ab SA /subscribers/assign-plan assigns plan to organization",
+    200,
+    () =>
+      request("POST", "/api/superadmin/subscribers/assign-plan", {
+        token: saToken,
+        body: { organizationId: org.id, planId: plan.id },
+      }),
+    (d) => {
+      if (d.id !== org.id || d.plan?.id !== plan.id) throw new Error(JSON.stringify(d));
     }
   );
   await check<{ studentId: string; walletBalance: number }>("8.19b Pro endpoint works after the approval (GET /wallet)", 200, () =>
@@ -1949,16 +2001,56 @@ async function main() {
   await checkNegative("9.14 /pay without Idempotency-Key -> 400", 400, () => request("POST", "/api/financial/pay", { token: fT, body: payBody }));
 
   if (!paymobOn) {
-    const chargeRef = `e2e-wallet-${ts}`;
-    await check("9.15 Parent A charges student 1 wallet (100.25)", 201, () =>
+    await checkNegative("9.15a Manual wallet charge without receipt -> 400", 400, () =>
       request("POST", "/api/parents/wallet/charge", {
         token: pA,
-        body: { studentId: student1.id, amount: 100.25, paymentReference: chargeRef },
-        headers: { "Idempotency-Key": `charge-${ts}` },
+        body: { studentId: student1.id, amount: 100.25, paymentMethodId: manualMethod.id },
       })
     );
-    await checkNegative("9.16 Same paymentReference again -> 409", 409, () =>
-      request("POST", "/api/parents/wallet/charge", { token: pA, body: { studentId: student1.id, amount: 100.25, paymentReference: chargeRef } })
+    const walletCharge = await check<{ paymentId: string; status: string }>(
+      "9.15 Parent A charges student 1 wallet via manual paymentMethodId (100.25) -> pending",
+      201,
+      () =>
+        request("POST", "/api/parents/wallet/charge", {
+          token: pA,
+          body: {
+            studentId: student1.id,
+            amount: 100.25,
+            paymentMethodId: manualMethod.id,
+            receipt: fileUpload("wallet-receipt.png"),
+          },
+          headers: { "Idempotency-Key": `charge-${ts}` },
+        }),
+      (d) => {
+        if (d.status !== "pending" || !d.paymentId) throw new Error(JSON.stringify(d));
+      }
+    );
+    await check<{ items: Array<{ id: string; purpose: string; status: string }> }>(
+      "9.15b SA /parent-payments?purpose=wallet&status=pending lists the pending wallet charge",
+      200,
+      () => request("GET", "/api/superadmin/parent-payments?purpose=wallet&status=pending", { token: saToken }),
+      (d) => {
+        if (!d.items.some((p) => p.id === walletCharge.paymentId && p.purpose === "wallet" && p.status === "pending")) {
+          throw new Error(JSON.stringify(d));
+        }
+      }
+    );
+    await check<{ id: string; status: string; purpose: string }>(
+      "9.16 SA approves manual wallet charge -> credits student wallet",
+      200,
+      () => request("POST", `/api/superadmin/parent-payments/${walletCharge.paymentId}/approve`, { token: saToken }),
+      (d) => {
+        if (d.status !== "approved" || d.purpose !== "wallet") throw new Error(JSON.stringify(d));
+      }
+    );
+    await check<{ items: Array<{ id: string; wallet: { amount: number } }> }>(
+      "9.16b SA /parents reflects updated wallet amount (100.25)",
+      200,
+      () => request("GET", `/api/superadmin/parents?search=${encodeURIComponent(parentAPhone)}`, { token: saToken }),
+      (d) => {
+        const a = d.items.find((p) => p.id === parentA.user.id);
+        if (!a || a.wallet.amount !== 100.25) throw new Error(JSON.stringify(d));
+      }
     );
     await check("9.17 Parent A lists departments", 200, () => request("GET", "/api/parents/departments", { token: pA }));
     const block = await check<{ id: string }>("9.18 Parent A blocks the category", 201, () =>
@@ -2066,13 +2158,13 @@ async function main() {
     new Promise<ClientSocket>((resolve, reject) => {
       const s = openSocket(token);
       s.once("connect", () => resolve(s));
-      s.once("connect_error", (err) => reject(new Error(`connect_error: ${err.message}`)));
+      s.once("connect_error", (err: Error) => reject(new Error(`connect_error: ${err.message}`)));
     });
   const socketRejected = (token: string | undefined) =>
     new Promise<string>((resolve, reject) => {
       const s = openSocket(token);
       s.once("connect", () => reject(new Error("connected but should be rejected")));
-      s.once("connect_error", (err) => resolve(err.message));
+      s.once("connect_error", (err: Error) => resolve(err.message));
     });
   /** Resolves with the first `name` event whose payload matches, or rejects after `ms`. */
   const socketEvent = <T extends Record<string, unknown>>(s: ClientSocket, name: string, match: (p: T) => boolean = () => true, ms = 3000) =>

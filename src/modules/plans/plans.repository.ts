@@ -98,4 +98,37 @@ export const plansRepository = {
 
     return { subscribers, organizationsWithoutPlan };
   },
+
+  findOrganizationById(id: string) {
+    return prisma.organization.findUnique({ where: { id }, select: { id: true } });
+  },
+
+  assignPlanToOrganization(organizationId: string, planId: string) {
+    return prisma.organization.update({
+      where: { id: organizationId },
+      data: { planId },
+      select: {
+        id: true,
+        name: true,
+        nameAr: true,
+        email: true,
+        phone: true,
+        logo: true,
+        status: true,
+        plan: {
+          select: {
+            id: true,
+            name: true,
+            nameAr: true,
+            pricePerStudent: true,
+            pricePerVehicle: true,
+            features: true,
+            featuresAr: true,
+            freeStudentLimit: true,
+            freeVehicleLimit: true,
+          },
+        },
+      },
+    });
+  },
 };

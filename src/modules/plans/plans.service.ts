@@ -2,7 +2,7 @@ import { ConflictError, NotFoundError } from "../../core/errors/app-error";
 import { fileStorage } from "../../core/utils/file-storage";
 import { buildPaginatedResult, parsePagination } from "../../core/utils/pagination";
 import { plansRepository } from "./plans.repository";
-import { CreatePlanInput, UpdatePlanInput } from "./plans.schema";
+import { AssignPlanInput, CreatePlanInput, UpdatePlanInput } from "./plans.schema";
 
 function formatPlan(plan: {
   id: string;
@@ -95,6 +95,27 @@ export const plansService = {
         logo: fileStorage.getPublicUrl(org.logo),
         status: org.status,
       })),
+    };
+  },
+
+  async assignPlan(input: AssignPlanInput) {
+    const [org, plan] = await Promise.all([
+      plansRepository.findOrganizationById(input.organizationId),
+      plansRepository.findById(input.planId),
+    ]);
+    if (!org) throw new NotFoundError("Organization not found");
+    if (!plan) throw new NotFoundError("Plan not found");
+
+    const updated = await plansRepository.assignPlanToOrganization(input.organizationId, input.planId);
+    return {
+      id: updated.id,
+      name: updated.name,
+      nameAr: updated.nameAr,
+      email: updated.email,
+      phone: updated.phone,
+      logo: fileStorage.getPublicUrl(updated.logo),
+      status: updated.status,
+      plan: updated.plan ? formatPlan(updated.plan) : null,
     };
   },
 };

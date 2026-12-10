@@ -23,6 +23,7 @@ export const SUPERADMIN_PERMISSIONS: readonly PermissionDefinition[] = [
   { name: "organizations", nameAr: "المؤسسات", actions: PERMISSION_ACTIONS },
   { name: "vehicle_types", nameAr: "أنواع المركبات", actions: PERMISSION_ACTIONS },
   { name: "plans", nameAr: "الخطط", actions: PERMISSION_ACTIONS },
+  { name: "subscribers", nameAr: "المشتركون", actions: ["view", "update"] },
   { name: "settings", nameAr: "الإعدادات", actions: PERMISSION_ACTIONS },
   { name: "invoices", nameAr: "الفواتير", actions: ["view", "create"] },
   { name: "roles", nameAr: "الأدوار", actions: PERMISSION_ACTIONS },

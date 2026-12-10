@@ -28,6 +28,14 @@ export const superadminPlanController = {
     }
   },
 
+  async assignPlan(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      sendSuccess(res, await plansService.assignPlan(req.body));
+    } catch (err) {
+      next(err);
+    }
+  },
+
   async getById(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const data = await plansService.getById(req.params.id as string);

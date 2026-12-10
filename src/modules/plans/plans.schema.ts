@@ -28,5 +28,11 @@ export const updatePlanSchema = z.object({
   freeVehicleLimit: z.number().int().min(0, "Free vehicle limit must be >= 0").optional(),
 });
 
+export const assignPlanSchema = z.object({
+  organizationId: z.string({ error: "organizationId is required" }).trim().min(1, "organizationId is required"),
+  planId: z.string({ error: "planId is required" }).trim().min(1, "planId is required"),
+});
+
 export type CreatePlanInput = z.infer<typeof createPlanSchema>;
 export type UpdatePlanInput = z.infer<typeof updatePlanSchema>;
+export type AssignPlanInput = z.infer<typeof assignPlanSchema>;

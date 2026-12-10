@@ -2171,6 +2171,177 @@ const paths: JsonObject = {
       },
     },
   },
+  "/api/superadmin/subscribers": {
+    get: {
+      tags: ["Super Admin / Subscribers"],
+      summary: "List subscribed organizations with their plan and organizations without a plan",
+      description: "Returns both organizations that have a plan (with their plan details) and organizations without a plan (`planId = null`). Permission: subscribers view.",
+      responses: {
+        ...okResponse(
+          envelope(
+            {
+              type: "object",
+              required: ["subscribers", "organizationsWithoutPlan"],
+              properties: {
+                subscribers: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    required: ["id", "name", "nameAr", "email", "phone", "logo", "status", "plan"],
+                    properties: {
+                      id: { type: "string" },
+                      name: { type: "string" },
+                      nameAr: { type: "string" },
+                      email: { type: "string" },
+                      phone: { type: "string" },
+                      logo: { type: "string", nullable: true },
+                      status: { type: "string", enum: ["active", "inActive"] },
+                      plan: { allOf: [ref("Plan")], nullable: true },
+                    },
+                  },
+                },
+                organizationsWithoutPlan: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    required: ["id", "name", "nameAr", "email", "phone", "logo", "status"],
+                    properties: {
+                      id: { type: "string" },
+                      name: { type: "string" },
+                      nameAr: { type: "string" },
+                      email: { type: "string" },
+                      phone: { type: "string" },
+                      logo: { type: "string", nullable: true },
+                      status: { type: "string", enum: ["active", "inActive"] },
+                    },
+                  },
+                },
+              },
+            },
+            {
+              subscribers: [
+                {
+                  id: "org-1",
+                  name: "Green School",
+                  nameAr: "مدرسة الخضراء",
+                  email: "info@greenschool.com",
+                  phone: "+201000000000",
+                  logo: null,
+                  status: "active",
+                  plan: {
+                    id: "p1",
+                    name: "Basic",
+                    nameAr: "الأساسية",
+                    pricePerStudent: 10.5,
+                    pricePerVehicle: 100,
+                    features: ["Live tracking"],
+                    featuresAr: ["التتبع المباشر"],
+                    freeStudentLimit: 20,
+                    freeVehicleLimit: 1,
+                  },
+                },
+              ],
+              organizationsWithoutPlan: [
+                {
+                  id: "org-2",
+                  name: "New School",
+                  nameAr: "المدرسة الجديدة",
+                  email: "info@newschool.com",
+                  phone: "+201111111111",
+                  logo: null,
+                  status: "active",
+                },
+              ],
+            }
+          )
+        ),
+        ...errorResponses([401, 403]),
+      },
+    },
+  },
+  "/api/superadmin/subscribers/plans": {
+    get: {
+      tags: ["Super Admin / Subscribers"],
+      summary: "Plans for the subscriber assign-plan dropdown",
+      description: "Every plan as { id, name, nameAr }, not paginated. Permission: subscribers view.",
+      responses: {
+        ...okResponse(
+          envelope(
+            {
+              type: "array",
+              items: {
+                type: "object",
+                required: ["id", "name", "nameAr"],
+                properties: { id: { type: "string" }, name: { type: "string" }, nameAr: { type: "string" } },
+              },
+            },
+            [{ id: "pl-1", name: "Basic", nameAr: "الأساسية" }]
+          )
+        ),
+        ...errorResponses([401, 403]),
+      },
+    },
+  },
+  "/api/superadmin/subscribers/assign-plan": {
+    post: {
+      tags: ["Super Admin / Subscribers"],
+      summary: "Assign a plan to an organization",
+      description: "Assigns or updates an organization's plan. Permission: subscribers update.",
+      requestBody: jsonBody(
+        {
+          type: "object",
+          required: ["organizationId", "planId"],
+          additionalProperties: false,
+          properties: {
+            organizationId: { type: "string" },
+            planId: { type: "string" },
+          },
+        },
+        { organizationId: "org-2", planId: "p1" }
+      ),
+      responses: {
+        ...okResponse(
+          envelope(
+            {
+              type: "object",
+              required: ["id", "name", "nameAr", "email", "phone", "logo", "status", "plan"],
+              properties: {
+                id: { type: "string" },
+                name: { type: "string" },
+                nameAr: { type: "string" },
+                email: { type: "string" },
+                phone: { type: "string" },
+                logo: { type: "string", nullable: true },
+                status: { type: "string", enum: ["active", "inActive"] },
+                plan: { allOf: [ref("Plan")], nullable: true },
+              },
+            },
+            {
+              id: "org-2",
+              name: "New School",
+              nameAr: "المدرسة الجديدة",
+              email: "info@newschool.com",
+              phone: "+201111111111",
+              logo: null,
+              status: "active",
+              plan: {
+                id: "p1",
+                name: "Basic",
+                nameAr: "الأساسية",
+                pricePerStudent: 10.5,
+                pricePerVehicle: 100,
+                features: ["Live tracking"],
+                featuresAr: ["التتبع المباشر"],
+                freeStudentLimit: 20,
+                freeVehicleLimit: 1,
+              },
+            }
+          )
+        ),
+        ...errorResponses([400, 401, 403, 404]),
+      },
+    },
+  },
   "/api/superadmin/settings": {
     get: {
       tags: ["Super Admin / Settings"],
@@ -3490,8 +3661,9 @@ const paths: JsonObject = {
     name: "Hassan",
     phone: "+201222222222",
     image: null,
+    wallet: { amount: 50 },
     children: [
-      { id: "s1", name: "Ahmed", studentCode: "STU-0001", organizationName: "Future School", organizationNameAr: "مدرسة المستقبل" },
+      { id: "s1", name: "Ahmed", studentCode: "STU-0001", walletBalance: 50, organizationName: "Future School", organizationNameAr: "مدرسة المستقبل" },
     ],
     subscription: {
       parentPlanId: "pp1",
@@ -3503,6 +3675,23 @@ const paths: JsonObject = {
       includesFinancial: true,
       includesTracking: true,
     },
+  };
+  const adminStudentExample = {
+    id: "s1",
+    name: "Ahmed",
+    studentCode: "STU-0001",
+    grade: "G5",
+    classroom: "A",
+    parentNum: "+201222222222",
+    studentImage: null,
+    walletBalance: 50,
+    zoneId: "z1",
+    zoneName: "Maadi",
+    zoneNameAr: "المعادي",
+    organizationId: "org1",
+    organizationName: "Future School",
+    organizationNameAr: "مدرسة المستقبل",
+    organization: { id: "org1", name: "Future School", nameAr: "مدرسة المستقبل", logo: null, status: "active" },
   };
   const paymentExample = {
     id: "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11",
@@ -3568,21 +3757,29 @@ const paths: JsonObject = {
   };
   schemas.AdminParent = {
     type: "object",
-    required: ["id", "name", "phone", "image", "children", "subscription"],
+    required: ["id", "name", "phone", "image", "wallet", "children", "subscription"],
     properties: {
       id: { type: "string" },
       name: { type: "string" },
       phone: { type: "string" },
       image: { type: "string", nullable: true },
+      wallet: {
+        type: "object",
+        required: ["amount"],
+        properties: {
+          amount: money("Total wallet balance across linked children"),
+        },
+      },
       children: {
         type: "array",
         items: {
           type: "object",
-          required: ["id", "name", "studentCode", "organizationName", "organizationNameAr"],
+          required: ["id", "name", "studentCode", "walletBalance", "organizationName", "organizationNameAr"],
           properties: {
             id: { type: "string" },
             name: { type: "string" },
             studentCode: { type: "string" },
+            walletBalance: money("Child wallet balance"),
             organizationName: { type: "string", nullable: true },
             organizationNameAr: { type: "string", nullable: true },
           },
@@ -3593,6 +3790,38 @@ const paths: JsonObject = {
         nullable: true,
         description: "The active subscription with the latest endDate, or null",
         properties: subscriptionCore,
+      },
+    },
+  };
+  schemas.AdminStudent = {
+    type: "object",
+    required: ["id", "name", "studentCode", "grade", "classroom", "parentNum", "studentImage", "walletBalance", "zoneId", "zoneName", "zoneNameAr", "organizationId", "organizationName", "organizationNameAr", "organization"],
+    properties: {
+      id: { type: "string" },
+      name: { type: "string" },
+      studentCode: { type: "string" },
+      grade: { type: "string", nullable: true },
+      classroom: { type: "string", nullable: true },
+      parentNum: { type: "string" },
+      studentImage: { type: "string", nullable: true },
+      walletBalance: money(),
+      zoneId: { type: "string", nullable: true },
+      zoneName: { type: "string", nullable: true },
+      zoneNameAr: { type: "string", nullable: true },
+      organizationId: { type: "string", nullable: true },
+      organizationName: { type: "string", nullable: true },
+      organizationNameAr: { type: "string", nullable: true },
+      organization: {
+        type: "object",
+        nullable: true,
+        required: ["id", "name", "nameAr", "logo", "status"],
+        properties: {
+          id: { type: "string" },
+          name: { type: "string" },
+          nameAr: { type: "string" },
+          logo: { type: "string", nullable: true },
+          status: { type: "string", enum: ["active", "inActive"] },
+        },
       },
     },
   };
@@ -3688,7 +3917,7 @@ const paths: JsonObject = {
     "/api/superadmin/parents": {
       get: {
         tags: ["Super Admin / Parents"],
-        summary: "List parents with their children and active subscription (read-only)",
+        summary: "List parents with their wallet amount, children and active subscription (read-only)",
         parameters: [
           ...paginationQueryParams.filter((p) => p.name !== "search"),
           queryParam("search", { type: "string" }, "Name or phone"),
@@ -3696,6 +3925,21 @@ const paths: JsonObject = {
         ],
         responses: {
           ...okResponse(paginated("AdminParent", adminParentExample)),
+          ...errorResponses([400, 401, 403]),
+        },
+      },
+    },
+    "/api/superadmin/students": {
+      get: {
+        tags: ["Super Admin / Students"],
+        summary: "List all students across organizations (read-only)",
+        parameters: [
+          ...paginationQueryParams.filter((p) => p.name !== "search"),
+          queryParam("search", { type: "string" }, "Student name, studentCode, or parentNum"),
+          queryParam("organizationId", { type: "string" }, "Filter by current organization ID"),
+        ],
+        responses: {
+          ...okResponse(paginated("AdminStudent", adminStudentExample)),
           ...errorResponses([400, 401, 403]),
         },
       },
@@ -3924,13 +4168,20 @@ const paths: JsonObject = {
   };
   schemas.ParentPayment = {
     type: "object",
-    required: ["id", "parent", "parentPlan", "paymentMethod", "amount", "status", "receipt", "rejectReason", "createdAt", "decidedAt"],
+    required: ["id", "purpose", "parent", "parentPlan", "student", "paymentMethod", "amount", "status", "receipt", "rejectReason", "createdAt", "decidedAt"],
     properties: {
       id: { type: "string" },
+      purpose: { type: "string", enum: ["subscription", "wallet"] },
       parent: { type: "object", properties: { id: { type: "string" }, name: { type: "string" }, phone: { type: "string" } } },
       parentPlan: {
         type: "object",
+        nullable: true,
         properties: { id: { type: "string", nullable: true }, name: { type: "string" }, nameAr: { type: "string" }, price: { type: "number" } },
+      },
+      student: {
+        type: "object",
+        nullable: true,
+        properties: { id: { type: "string" }, name: { type: "string" }, studentCode: { type: "string" } },
       },
       paymentMethod: {
         type: "object",
@@ -3967,8 +4218,10 @@ const paths: JsonObject = {
   };
   const parentPaymentExample = {
     id: "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11",
+    purpose: "subscription",
     parent: { id: "pr1", name: "Hassan", phone: "+201222222222" },
     parentPlan: { id: "pp1", name: "Pro", nameAr: "برو", price: 100 },
+    student: null,
     paymentMethod: { id: "pm-manual", name: "Bank transfer", nameAr: "تحويل بنكي", type: "manual" },
     amount: 100,
     status: "pending",
@@ -4036,12 +4289,13 @@ const paths: JsonObject = {
     "/api/superadmin/parent-payments": {
       get: {
         tags: ["Super Admin / Parent Payments"],
-        summary: "Parent plan payments (contract v1.4 §11.5)",
-        description: "Subscription payments only (wallet charges are not listed). Permission parent_payments view.",
+        summary: "Parent plan & wallet payments (contract v1.4 §11.5)",
+        description: "Lists subscription and wallet payments. Permission parent_payments view.",
         parameters: [
           ...paginationQueryParams,
           queryParam("status", { type: "string", enum: ["pending", "approved", "rejected", "processing", "paid", "failed", "refunded"] }, "Filter by status"),
           queryParam("type", { type: "string", enum: ["manual", "integration"] }, "Filter by payment method type"),
+          queryParam("purpose", { type: "string", enum: ["subscription", "wallet"] }, "Filter by payment purpose"),
         ],
         responses: {
           ...okResponse(paginated("ParentPayment", parentPaymentExample)),
@@ -5052,22 +5306,23 @@ const paths: JsonObject = {
     "/api/parents/wallet/charge": {
       post: {
         tags: ["Parent App / Wallet"],
-        summary: "Charge a child's wallet with a completed payment",
+        summary: "Charge a child's wallet via a payment method (manual or integration)",
         description:
-          "paymentReference is a paid wallet payment (POST /api/parents/payments) with the same amount and student; it can never be reused (409). One transaction: claim → credit → ledger → audit.",
+          "Manual method: receipt (image) required, creates a pending payment for superadmin approval (wallet is credited upon approval). Integration method: no receipt, creates a processing payment and returns Paymob checkout (wallet is credited when the verified callback arrives).",
         parameters: [idemHeader(false)],
         requestBody: jsonBody(
           {
             type: "object",
             additionalProperties: false,
-            required: ["studentId", "amount", "paymentReference"],
+            required: ["studentId", "amount", "paymentMethodId"],
             properties: {
               studentId: { type: "string" },
               amount: positiveMoney("> 0, at most 2 decimals"),
-              paymentReference: { type: "string", maxLength: 191 },
+              paymentMethodId: { type: "string" },
+              receipt: { allOf: [ref("FileUpload")], nullable: true, description: "Required for manual payment method; null/omitted for integration." },
             },
           },
-          { studentId: "s1", amount: 100.25, paymentReference: "pay-uuid" }
+          { studentId: "s1", amount: 100.25, paymentMethodId: "pm-manual", receipt: { fileName: "receipt.png", mimeType: "image/png", base64: TINY_PNG_BASE64 } }
         ),
         responses: {
           ...createdResponse(
@@ -5075,17 +5330,45 @@ const paths: JsonObject = {
               {
                 type: "object",
                 properties: {
-                  transactionId: { type: "string" },
+                  paymentId: { type: "string" },
                   studentId: { type: "string" },
+                  status: { type: "string", enum: ["pending", "processing"] },
                   amount: money(),
-                  walletBalance: money(),
-                  createdAt: { type: "string", format: "date-time" },
+                  paymentMethod: {
+                    type: "object",
+                    properties: {
+                      id: { type: "string" },
+                      name: { type: "string" },
+                      type: { type: "string", enum: ["manual", "integration"] },
+                    },
+                  },
+                  receipt: { type: "string", nullable: true },
+                  checkout: {
+                    type: "object",
+                    nullable: true,
+                    description: "Present only for integration payment methods",
+                    properties: {
+                      paymentMethodId: { type: "string" },
+                      publicKey: { type: "string" },
+                      integrationId: { type: "string" },
+                      environment: { type: "string", enum: ["test", "live"] },
+                      clientSecret: { type: "string" },
+                      checkoutUrl: { type: "string" },
+                    },
+                  },
                 },
               },
-              { transactionId: "wt1", studentId: "s1", amount: 100.25, walletBalance: 175.5, createdAt: "2026-12-21T08:00:00Z" }
+              {
+                paymentId: "6f1c2b9e-1d3a-4c55-9a51-0d6f4b7f0a11",
+                studentId: "s1",
+                status: "pending",
+                amount: 100.25,
+                paymentMethod: { id: "pm-manual", name: "Bank transfer", type: "manual" },
+                receipt: "https://api.kidsero.com/uploads/receipts/r.png",
+              }
             )
           ),
-          ...errorResponses([400, 401, 403, 404, 409, 422]),
+          ...errorResponses([400, 401, 403, 404, 409, 422, 502, 503]),
         },
       },
     },

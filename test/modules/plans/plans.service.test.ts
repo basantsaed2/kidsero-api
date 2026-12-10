@@ -77,4 +77,42 @@ describe("School plans (contract v1.4 §10)", () => {
     assert.equal(result.organizationsWithoutPlan.length, 1);
     assert.equal(result.organizationsWithoutPlan[0]!.id, "org-2");
   });
+
+  it("POST /subscribers/assign-plan: assigns a plan to an organization (404 if missing)", async () => {
+    let orgExists = false;
+    let planExists = true;
+    def("organization", {
+      findUnique: async () => (orgExists ? { id: "org-1" } : null),
+      update: async () => ({
+        id: "org-1",
+        name: "Green School",
+        nameAr: "مدرسة الخضراء",
+        email: "g@school.test",
+        phone: "010",
+        logo: null,
+        status: "active",
+        plan: {
+          id: "p1",
+          name: "Pro",
+          nameAr: "برو",
+          pricePerStudent: 10,
+          pricePerVehicle: 50,
+          features: ["Tracking"],
+          featuresAr: ["تتبع"],
+          freeStudentLimit: 5,
+          freeVehicleLimit: 1,
+        },
+      }),
+    });
+    def("plan", { findUnique: async () => (planExists ? { id: "p1" } : null) });
+
+    await assert.rejects(() => plansService.assignPlan({ organizationId: "org-1", planId: "p1" }), /Organization not found/);
+    orgExists = true;
+    planExists = false;
+    await assert.rejects(() => plansService.assignPlan({ organizationId: "org-1", planId: "p1" }), /Plan not found/);
+    planExists = true;
+    const assigned = await plansService.assignPlan({ organizationId: "org-1", planId: "p1" });
+    assert.equal(assigned.id, "org-1");
+    assert.equal(assigned.plan?.id, "p1");
+  });
 });
