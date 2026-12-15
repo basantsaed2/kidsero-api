@@ -84,6 +84,7 @@ export const authService = {
         user: {
           email: org.email,
           username: org.name,
+          logo: org.logo ? fileStorage.getPublicUrl(org.logo) : null,
           permissions: ORGANIZATION_PERMISSIONS.map((p) => ({
             name: p.name,
             actions: [...p.actions],
