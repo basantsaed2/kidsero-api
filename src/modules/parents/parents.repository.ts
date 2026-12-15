@@ -50,6 +50,7 @@ export const parentsRepository = {
   createWithChildren(data: {
     name: string;
     phone: string;
+    alternativePhone: string | null;
     password: string;
     studentIds: string[];
     device?: DeviceInput | null;
@@ -59,6 +60,7 @@ export const parentsRepository = {
         data: {
           name: data.name,
           phone: data.phone,
+          alternativePhone: data.alternativePhone,
           password: data.password,
           children: { create: data.studentIds.map((studentId) => ({ studentId })) },
         },
@@ -72,7 +74,7 @@ export const parentsRepository = {
 
   update(
     id: string,
-    data: { name?: string; phone?: string; password?: string; image?: string | null }
+    data: { name?: string; phone?: string; alternativePhone?: string | null; password?: string; image?: string | null }
   ) {
     return prisma.parent.update({ where: { id }, data });
   },

@@ -5,7 +5,8 @@ model Vehicle {
   busNum            String       @map("bus_num")
   plateNum          String       @map("plate_num")
   maxSeats          Int          @map("max_seats")
-  licenseImage      String       @map("license_image")
+  /// Null only for a vehicle created by an import (contract v1.6 §15) until it is edited.
+  licenseImage      String?      @map("license_image")
   licenseExpiryDate String       @map("license_expiry_date")
   vehicleTypeId     String       @map("vehicle_type_id")
   vehicleType       VehicleType  @relation(fields: [vehicleTypeId], references: [id], onDelete: Restrict)

@@ -11,7 +11,7 @@ import { Prisma, PrismaClient } from "@prisma/client";
  * Payout p: one payoutHold of −amount; a rejected payout also one payoutRejected of +amount.
  * Student s:
  *  - walletBalance    = Σ charge − Σ purchase (wallet_transactions)
- *  - Σ purchase rows  = Σ purchases.total
+ *  - Σ purchase rows  = Σ purchases.total (accepted only: a rejected one moved no money)
  * Every balance must be ≥ 0.
  */
 export interface Mismatch {
@@ -51,7 +51,7 @@ export async function reconcile(db: Db): Promise<Mismatch[]> {
     db.departmentTransaction.groupBy({ by: ["departmentId"], _sum: { amount: true } }),
     db.departmentTransaction.groupBy({ by: ["departmentId"], where: { type: "sale" }, _sum: { amount: true } }),
     db.payout.groupBy({ by: ["departmentId"], where: { status: "pending" }, _sum: { amount: true } }),
-    db.purchase.groupBy({ by: ["departmentId"], _sum: { total: true } }),
+    db.purchase.groupBy({ by: ["departmentId"], where: { status: "accepted" }, _sum: { total: true } }),
   ]);
   const ledgerSum = sumBy(ledger, "departmentId");
   const salesSum = sumBy(sales, "departmentId");
@@ -85,7 +85,7 @@ export async function reconcile(db: Db): Promise<Mismatch[]> {
   // ── student wallets ─────────────────────────────────────────────────────
   const [walletRows, purchasesByStudent] = await Promise.all([
     db.walletTransaction.groupBy({ by: ["studentId", "type"], _sum: { amount: true } }),
-    db.purchase.groupBy({ by: ["studentId"], _sum: { total: true } }),
+    db.purchase.groupBy({ by: ["studentId"], where: { status: "accepted" }, _sum: { total: true } }),
   ]);
   const charges = new Map<string, Prisma.Decimal>();
   const spent = new Map<string, Prisma.Decimal>();

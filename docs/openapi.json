@@ -3281,7 +3281,8 @@
                           "totalVehicles": 6
                         },
                         "cash": 1550,
-                        "remainingCash": 1550
+                        "remainingCash": 1550,
+                        "note": "Paid in two transfers."
                       }
                     ]
                   }
@@ -3343,6 +3344,27 @@
           "Super Admin / Invoices"
         ],
         "summary": "Generate invoice for an organization",
+        "description": "The JSON body is optional (contract v1.6 §18).",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 1000
+                  }
+                }
+              },
+              "example": {
+                "note": "Paid in two transfers."
+              }
+            }
+          }
+        },
         "parameters": [
           {
             "name": "orgId",
@@ -3409,7 +3431,8 @@
                         "totalVehicles": 6
                       },
                       "cash": 1550,
-                      "remainingCash": 1550
+                      "remainingCash": 1550,
+                      "note": "Paid in two transfers."
                     }
                   }
                 }
@@ -5671,7 +5694,7 @@
           "Super Admin / Subscribers"
         ],
         "summary": "List subscribed organizations with their plan and organizations without a plan",
-        "description": "Returns both organizations that have a plan (with their plan details) and organizations without a plan (`planId = null`). Permission: subscribers view.",
+        "description": "Returns both organizations that have a plan (with their plan details) and organizations without a plan (`planId = null`). Permission: plans view (contract v1.5 §13).",
         "responses": {
           "200": {
             "description": "Success",
@@ -7459,7 +7482,8 @@
                           "totalVehicles": 6
                         },
                         "cash": 1550,
-                        "remainingCash": 1550
+                        "remainingCash": 1550,
+                        "note": "Paid in two transfers."
                       }
                     ]
                   }
@@ -16564,7 +16588,12 @@
                   },
                   "phone": {
                     "type": "string",
-                    "description": "Unique among parents"
+                    "description": "Unique among parents; the only login"
+                  },
+                  "alternativePhone": {
+                    "type": "string",
+                    "nullable": true,
+                    "description": "Contact only (contract v1.6 §16): not unique, never a login; the same value as phone → 400"
                   },
                   "password": {
                     "type": "string",
@@ -16608,6 +16637,7 @@
               "example": {
                 "name": "Hassan",
                 "phone": "+201222222222",
+                "alternativePhone": "+201233333333",
                 "password": "123456",
                 "studentCodes": [
                   "STU-0001"
@@ -17016,7 +17046,7 @@
                       "example": "success"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/ParentUser"
+                      "$ref": "#/components/schemas/ParentProfile"
                     }
                   },
                   "example": {
@@ -17025,7 +17055,8 @@
                       "id": "pr-1",
                       "name": "Hassan",
                       "phone": "+201222222222",
-                      "image": null
+                      "image": null,
+                      "alternativePhone": "+201233333333"
                     }
                   }
                 }
@@ -17087,6 +17118,11 @@
                   "phone": {
                     "type": "string"
                   },
+                  "alternativePhone": {
+                    "type": "string",
+                    "nullable": true,
+                    "description": "Contact only (contract v1.6 §16): not unique, never a login; the same value as phone → 400"
+                  },
                   "password": {
                     "type": "string",
                     "minLength": 6
@@ -17124,7 +17160,7 @@
                       "example": "success"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/ParentUser"
+                      "$ref": "#/components/schemas/ParentProfile"
                     }
                   },
                   "example": {
@@ -17133,7 +17169,8 @@
                       "id": "pr-1",
                       "name": "Hassan",
                       "phone": "+201222222222",
-                      "image": null
+                      "image": null,
+                      "alternativePhone": "+201233333333"
                     }
                   }
                 }
@@ -25348,7 +25385,7 @@
           "Financial App / Pay"
         ],
         "summary": "Charge a student's wallet by studentCode (one transaction)",
-        "description": "Contract v1.3 §8.5 and v1.5 §12.2: the student is found by studentCode (read from the bracelet as NDEF text, or typed) and must be in the department's organization. braceletNfcId is no longer accepted (400, strict body). Check order: 400 body, 404 student code (unknown or another organization), 403 Pro plan required, 403 Purchase blocked, 400 inactive or foreign variation, 400 Insufficient balance. The wallet is decremented with a conditional update and is never overdrawn.",
+        "description": "Contract v1.3 §8.5 and v1.5 §14A.2: the student is found by studentCode (read from the bracelet as NDEF text, or typed) and must be in the department's organization. braceletNfcId is no longer accepted (400, strict body). Check order: 400 body, 404 student code (unknown or another organization), 403 Pro plan required, 403 Purchase blocked, 400 inactive or foreign variation, 400 Daily limit exceeded (v1.6 §17), 400 Insufficient balance. The wallet is decremented with a conditional update and is never overdrawn. Purchase blocked, Daily limit exceeded and Insufficient balance are stored as a rejected purchase (no money moves, the Idempotency-Key stays unused). The Daily limit exceeded body also has data { dailyLimit, spentToday, remaining }.",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -27382,7 +27419,7 @@
         "tags": [
           "Parent App / Shop"
         ],
-        "summary": "Purchase history of a linked child",
+        "summary": "Purchase history of a linked child (accepted and rejected)",
         "parameters": [
           {
             "name": "studentId",
@@ -27480,6 +27517,8 @@
                           "id": "pu1",
                           "studentId": "s1",
                           "studentName": "Ahmed",
+                          "status": "accepted",
+                          "rejectReason": null,
                           "department": {
                             "id": "fd1",
                             "name": "School Market",
@@ -27556,6 +27595,2043 @@
         "security": [
           {
             "parentAuth": []
+          }
+        ]
+      }
+    },
+    "/api/parents/purchase-limits": {
+      "get": {
+        "tags": [
+          "Parent App / Shop"
+        ],
+        "summary": "Daily purchase limit of a linked child (contract v1.6 §17)",
+        "parameters": [
+          {
+            "name": "studentId",
+            "in": "query",
+            "required": true,
+            "description": "Linked child",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PurchaseLimit"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "studentId": "s1",
+                      "dailyLimit": 50,
+                      "spentToday": 20,
+                      "remaining": 30
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "parentAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Parent App / Shop"
+        ],
+        "summary": "Set or remove the daily purchase limit of a linked child (contract v1.6 §17)",
+        "description": "One limit per child, shared by all linked parents. null removes it.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "studentId",
+                  "dailyLimit"
+                ],
+                "properties": {
+                  "studentId": {
+                    "type": "string"
+                  },
+                  "dailyLimit": {
+                    "type": "number",
+                    "multipleOf": 0.01,
+                    "description": "Null removes the limit",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "nullable": true
+                  }
+                }
+              },
+              "example": {
+                "studentId": "s1",
+                "dailyLimit": 50
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PurchaseLimit"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "studentId": "s1",
+                      "dailyLimit": 50,
+                      "spentToday": 20,
+                      "remaining": 30
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "parentAuth": []
+          }
+        ]
+      }
+    },
+    "/api/organization/students/import": {
+      "post": {
+        "tags": [
+          "Organization / Students"
+        ],
+        "summary": "Import students from table rows (contract v1.6 §15)",
+        "description": "At most 500 rows. Each row follows the rules of the create endpoint and is saved on its own: a failed row never stops the others. Files are not imported. Blank cells count as missing; an unknown column fails its row. Permission: students create.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rows"
+                ],
+                "properties": {
+                  "rows": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "grade": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "classroom": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "zoneId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "parentNum": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "grade",
+                        "classroom",
+                        "zoneId",
+                        "parentNum"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ImportResult"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "created": 18,
+                      "failed": [
+                        {
+                          "row": 4,
+                          "errors": [
+                            {
+                              "field": "phone",
+                              "message": "phone is required"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "orgAuth": []
+          }
+        ]
+      }
+    },
+    "/api/organization/drivers/import": {
+      "post": {
+        "tags": [
+          "Organization / Drivers"
+        ],
+        "summary": "Import drivers from table rows (contract v1.6 §15)",
+        "description": "At most 500 rows. Each row follows the rules of the create endpoint and is saved on its own: a failed row never stops the others. Files are not imported. Blank cells count as missing; an unknown column fails its row. Permission: drivers create.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rows"
+                ],
+                "properties": {
+                  "rows": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "phone": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "password": {
+                          "type": "string",
+                          "minLength": 6
+                        },
+                        "nationalId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "licenseExpiryDate": {
+                          "type": "string",
+                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "phone",
+                        "password",
+                        "nationalId",
+                        "licenseExpiryDate"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ImportResult"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "created": 18,
+                      "failed": [
+                        {
+                          "row": 4,
+                          "errors": [
+                            {
+                              "field": "phone",
+                              "message": "phone is required"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "orgAuth": []
+          }
+        ]
+      }
+    },
+    "/api/organization/coordinators/import": {
+      "post": {
+        "tags": [
+          "Organization / Coordinators"
+        ],
+        "summary": "Import coordinators from table rows (contract v1.6 §15)",
+        "description": "At most 500 rows. Each row follows the rules of the create endpoint and is saved on its own: a failed row never stops the others. Files are not imported. Blank cells count as missing; an unknown column fails its row. Permission: coordinators create.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rows"
+                ],
+                "properties": {
+                  "rows": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "phone": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "password": {
+                          "type": "string",
+                          "minLength": 6
+                        },
+                        "nationalId": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "phone",
+                        "password",
+                        "nationalId"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ImportResult"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "created": 18,
+                      "failed": [
+                        {
+                          "row": 4,
+                          "errors": [
+                            {
+                              "field": "phone",
+                              "message": "phone is required"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "orgAuth": []
+          }
+        ]
+      }
+    },
+    "/api/organization/vehicles/import": {
+      "post": {
+        "tags": [
+          "Organization / Vehicles"
+        ],
+        "summary": "Import vehicles from table rows (contract v1.6 §15)",
+        "description": "At most 500 rows. Each row follows the rules of the create endpoint and is saved on its own: a failed row never stops the others. Files are not imported. Blank cells count as missing; an unknown column fails its row. Permission: vehicles create.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rows"
+                ],
+                "properties": {
+                  "rows": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "busNum": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "plateNum": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "maxSeats": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "licenseExpiryDate": {
+                          "type": "string",
+                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                        },
+                        "vehicleTypeId": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "busNum",
+                        "plateNum",
+                        "maxSeats",
+                        "licenseExpiryDate",
+                        "vehicleTypeId"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ImportResult"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "created": 18,
+                      "failed": [
+                        {
+                          "row": 4,
+                          "errors": [
+                            {
+                              "field": "phone",
+                              "message": "phone is required"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "orgAuth": []
+          }
+        ]
+      }
+    },
+    "/api/organization/pickup-points/import": {
+      "post": {
+        "tags": [
+          "Organization / Pickup Points"
+        ],
+        "summary": "Import pickup points from table rows (contract v1.6 §15)",
+        "description": "At most 500 rows. Each row follows the rules of the create endpoint and is saved on its own: a failed row never stops the others. Files are not imported. Blank cells count as missing; an unknown column fails its row. Permission: pickup_points create.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rows"
+                ],
+                "properties": {
+                  "rows": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "pickupPointName": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "pickupPointNameAr": {
+                          "nullable": true,
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "address": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "addressAr": {
+                          "nullable": true,
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "lat": {
+                          "type": "number",
+                          "minimum": -90,
+                          "maximum": 90
+                        },
+                        "lng": {
+                          "type": "number",
+                          "minimum": -180,
+                          "maximum": 180
+                        },
+                        "zoneId": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "pickupPointName",
+                        "address",
+                        "lat",
+                        "lng",
+                        "zoneId"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ImportResult"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "created": 18,
+                      "failed": [
+                        {
+                          "row": 4,
+                          "errors": [
+                            {
+                              "field": "phone",
+                              "message": "phone is required"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "orgAuth": []
+          }
+        ]
+      }
+    },
+    "/api/organization/admins/import": {
+      "post": {
+        "tags": [
+          "Organization / Admins"
+        ],
+        "summary": "Import admins from table rows (contract v1.6 §15)",
+        "description": "At most 500 rows. Each row follows the rules of the create endpoint and is saved on its own: a failed row never stops the others. Files are not imported. Blank cells count as missing; an unknown column fails its row. Permission: admins create.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rows"
+                ],
+                "properties": {
+                  "rows": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "email": {
+                          "type": "string",
+                          "format": "email",
+                          "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                        },
+                        "password": {
+                          "type": "string",
+                          "minLength": 6
+                        },
+                        "roleId": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "email",
+                        "password",
+                        "roleId"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ImportResult"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "created": 18,
+                      "failed": [
+                        {
+                          "row": 4,
+                          "errors": [
+                            {
+                              "field": "phone",
+                              "message": "phone is required"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "orgAuth": []
+          }
+        ]
+      }
+    },
+    "/api/organization/admin/import": {
+      "post": {
+        "tags": [
+          "Organization / Admins"
+        ],
+        "summary": "Import admins from table rows (contract v1.6 §15)",
+        "description": "At most 500 rows. Each row follows the rules of the create endpoint and is saved on its own: a failed row never stops the others. Files are not imported. Blank cells count as missing; an unknown column fails its row. Permission: admins create.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rows"
+                ],
+                "properties": {
+                  "rows": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "email": {
+                          "type": "string",
+                          "format": "email",
+                          "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                        },
+                        "password": {
+                          "type": "string",
+                          "minLength": 6
+                        },
+                        "roleId": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "email",
+                        "password",
+                        "roleId"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ImportResult"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "created": 18,
+                      "failed": [
+                        {
+                          "row": 4,
+                          "errors": [
+                            {
+                              "field": "phone",
+                              "message": "phone is required"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "orgAuth": []
+          }
+        ]
+      }
+    },
+    "/api/superadmin/country/import": {
+      "post": {
+        "tags": [
+          "Super Admin / Countries"
+        ],
+        "summary": "Import countries from table rows (contract v1.6 §15)",
+        "description": "At most 500 rows. Each row follows the rules of the create endpoint and is saved on its own: a failed row never stops the others. Files are not imported. Blank cells count as missing; an unknown column fails its row. Permission: countries create.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rows"
+                ],
+                "properties": {
+                  "rows": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "nameAr": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "nameAr"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ImportResult"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "created": 18,
+                      "failed": [
+                        {
+                          "row": 4,
+                          "errors": [
+                            {
+                              "field": "phone",
+                              "message": "phone is required"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "superadminAuth": []
+          }
+        ]
+      }
+    },
+    "/api/superadmin/city/import": {
+      "post": {
+        "tags": [
+          "Super Admin / Cities"
+        ],
+        "summary": "Import cities from table rows (contract v1.6 §15)",
+        "description": "At most 500 rows. Each row follows the rules of the create endpoint and is saved on its own: a failed row never stops the others. Files are not imported. Blank cells count as missing; an unknown column fails its row. Permission: cities create.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rows"
+                ],
+                "properties": {
+                  "rows": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "nameAr": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "countryId": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "nameAr",
+                        "countryId"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ImportResult"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "created": 18,
+                      "failed": [
+                        {
+                          "row": 4,
+                          "errors": [
+                            {
+                              "field": "phone",
+                              "message": "phone is required"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "superadminAuth": []
+          }
+        ]
+      }
+    },
+    "/api/superadmin/organization/type/import": {
+      "post": {
+        "tags": [
+          "Super Admin / Organization Types"
+        ],
+        "summary": "Import organization types from table rows (contract v1.6 §15)",
+        "description": "At most 500 rows. Each row follows the rules of the create endpoint and is saved on its own: a failed row never stops the others. Files are not imported. Blank cells count as missing; an unknown column fails its row. Permission: organization_types create.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rows"
+                ],
+                "properties": {
+                  "rows": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "nameAr": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "nameAr"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ImportResult"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "created": 18,
+                      "failed": [
+                        {
+                          "row": 4,
+                          "errors": [
+                            {
+                              "field": "phone",
+                              "message": "phone is required"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "superadminAuth": []
+          }
+        ]
+      }
+    },
+    "/api/superadmin/vehicle/type/import": {
+      "post": {
+        "tags": [
+          "Super Admin / Vehicle Types"
+        ],
+        "summary": "Import vehicle types from table rows (contract v1.6 §15)",
+        "description": "At most 500 rows. Each row follows the rules of the create endpoint and is saved on its own: a failed row never stops the others. Files are not imported. Blank cells count as missing; an unknown column fails its row. Permission: vehicle_types create.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rows"
+                ],
+                "properties": {
+                  "rows": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "nameAr": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "capacity": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "inActive"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "nameAr",
+                        "capacity",
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ImportResult"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "created": 18,
+                      "failed": [
+                        {
+                          "row": 4,
+                          "errors": [
+                            {
+                              "field": "phone",
+                              "message": "phone is required"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "superadminAuth": []
+          }
+        ]
+      }
+    },
+    "/api/superadmin/organization/import": {
+      "post": {
+        "tags": [
+          "Super Admin / Organizations"
+        ],
+        "summary": "Import organizations from table rows (contract v1.6 §15)",
+        "description": "At most 500 rows. Each row follows the rules of the create endpoint and is saved on its own: a failed row never stops the others. Files are not imported. Blank cells count as missing; an unknown column fails its row. Permission: organizations create.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rows"
+                ],
+                "properties": {
+                  "rows": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "nameAr": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "email": {
+                          "type": "string",
+                          "format": "email",
+                          "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                        },
+                        "phone": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "address": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "addressAr": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "password": {
+                          "type": "string",
+                          "minLength": 6
+                        },
+                        "cityId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "countryId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "orgTypeId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "planId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "orgCollectCash": {
+                          "type": "boolean"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "inActive"
+                          ]
+                        },
+                        "cuttingDate": {
+                          "nullable": true,
+                          "type": "string",
+                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                        },
+                        "dueDuration": {
+                          "nullable": true,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "collectDate": {
+                          "nullable": true,
+                          "type": "string",
+                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "nameAr",
+                        "email",
+                        "phone",
+                        "address",
+                        "addressAr",
+                        "password",
+                        "cityId",
+                        "countryId",
+                        "orgTypeId",
+                        "planId",
+                        "orgCollectCash",
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ImportResult"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "created": 18,
+                      "failed": [
+                        {
+                          "row": 4,
+                          "errors": [
+                            {
+                              "field": "phone",
+                              "message": "phone is required"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "superadminAuth": []
+          }
+        ]
+      }
+    },
+    "/api/superadmin/admin/import": {
+      "post": {
+        "tags": [
+          "Super Admin / Admins"
+        ],
+        "summary": "Import admins from table rows (contract v1.6 §15)",
+        "description": "At most 500 rows. Each row follows the rules of the create endpoint and is saved on its own: a failed row never stops the others. Files are not imported. Blank cells count as missing; an unknown column fails its row. Permission: admins create.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rows"
+                ],
+                "properties": {
+                  "rows": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "email": {
+                          "type": "string",
+                          "format": "email",
+                          "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                        },
+                        "password": {
+                          "type": "string",
+                          "minLength": 6
+                        },
+                        "roleId": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "email",
+                        "password",
+                        "roleId"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ImportResult"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "created": 18,
+                      "failed": [
+                        {
+                          "row": 4,
+                          "errors": [
+                            {
+                              "field": "phone",
+                              "message": "phone is required"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "superadminAuth": []
           }
         ]
       }
@@ -29011,6 +31087,25 @@
           }
         }
       },
+      "ParentProfile": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ParentUser"
+          },
+          {
+            "type": "object",
+            "required": [
+              "alternativePhone"
+            ],
+            "properties": {
+              "alternativePhone": {
+                "type": "string",
+                "nullable": true
+              }
+            }
+          }
+        ]
+      },
       "ParentLoginResponse": {
         "type": "object",
         "required": [
@@ -29907,7 +32002,8 @@
           "paidStatus",
           "summary",
           "cash",
-          "remainingCash"
+          "remainingCash",
+          "note"
         ],
         "properties": {
           "invoiceNum": {
@@ -29958,6 +32054,13 @@
           "remainingCash": {
             "type": "number",
             "readOnly": true
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 1000,
+            "readOnly": true,
+            "description": "v1.6 §18: set by the super admin when the invoice is generated"
           }
         }
       },
@@ -31605,6 +33708,8 @@
           "id",
           "studentId",
           "studentName",
+          "status",
+          "rejectReason",
           "department",
           "items",
           "total",
@@ -31619,6 +33724,24 @@
           },
           "studentName": {
             "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "rejected"
+            ]
+          },
+          "rejectReason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "Purchase blocked",
+              "Daily limit exceeded",
+              "Insufficient balance",
+              null
+            ],
+            "description": "Null for an accepted purchase"
           },
           "department": {
             "type": "object",
@@ -31652,6 +33775,37 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "PurchaseLimit": {
+        "type": "object",
+        "required": [
+          "studentId",
+          "dailyLimit",
+          "spentToday",
+          "remaining"
+        ],
+        "properties": {
+          "studentId": {
+            "type": "string"
+          },
+          "dailyLimit": {
+            "type": "number",
+            "multipleOf": 0.01,
+            "description": "Null = no limit",
+            "nullable": true
+          },
+          "spentToday": {
+            "type": "number",
+            "multipleOf": 0.01,
+            "description": "Accepted purchases of the current APP_TIMEZONE day, in every department"
+          },
+          "remaining": {
+            "type": "number",
+            "multipleOf": 0.01,
+            "description": "dailyLimit − spentToday; null without a limit; negative when the limit was lowered below today's spending",
+            "nullable": true
           }
         }
       },
@@ -31763,6 +33917,49 @@
           "productNameAr": {
             "type": "string",
             "nullable": true
+          }
+        }
+      },
+      "ImportResult": {
+        "type": "object",
+        "required": [
+          "created",
+          "failed"
+        ],
+        "properties": {
+          "created": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "row",
+                "errors"
+              ],
+              "properties": {
+                "row": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Position in rows, starting at 1"
+                },
+                "errors": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "field": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }

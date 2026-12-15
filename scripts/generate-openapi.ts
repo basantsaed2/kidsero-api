@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import SwaggerParser from "@apidevtools/swagger-parser";
 import app from "../src/app";
+import { MAX_IMPORT_ROWS, importRowSchemas } from "../src/modules/imports/imports.schema";
+import { z } from "zod";
 
 const TINY_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -124,6 +126,12 @@ function createdResponse(schema: JsonObject, description = "Created"): JsonObjec
     },
   };
 }
+
+const alternativePhoneProperty: JsonObject = {
+  type: "string",
+  nullable: true,
+  description: "Contact only (contract v1.6 §16): not unique, never a login; the same value as phone → 400",
+};
 
 const securedSuperAdmin = [{ superadminAuth: [] }];
 const securedOrg = [{ orgAuth: [] }];
@@ -356,6 +364,7 @@ const examples = {
     summary: { totalStudents: 120, totalVehicles: 6 },
     cash: 1550,
     remainingCash: 1550,
+    note: "Paid in two transfers.",
   },
   driverProfile: {
     id: "d-1",
@@ -493,6 +502,7 @@ const examples = {
     currentOrganization: { id: "o-1", name: "Future School", nameAr: "مدرسة المستقبل" },
   },
   parentUser: { id: "pr-1", name: "Hassan", phone: "+201222222222", image: null },
+  parentProfile: { id: "pr-1", name: "Hassan", phone: "+201222222222", image: null, alternativePhone: "+201233333333" },
   parentChild: {
     id: "s-1",
     name: "Ahmed",
@@ -1281,6 +1291,12 @@ const components: JsonObject = {
         image: { type: "string", format: "uri", nullable: true },
       },
     },
+    ParentProfile: {
+      allOf: [
+        ref("ParentUser"),
+        { type: "object", required: ["alternativePhone"], properties: { alternativePhone: { type: "string", nullable: true } } },
+      ],
+    },
     ParentLoginResponse: {
       type: "object",
       required: ["user", "token"],
@@ -1648,6 +1664,7 @@ const components: JsonObject = {
         "summary",
         "cash",
         "remainingCash",
+        "note",
       ],
       properties: {
         invoiceNum: { type: "string", readOnly: true, example: "INV-2026-0001" },
@@ -1666,6 +1683,7 @@ const components: JsonObject = {
         },
         cash: { type: "number", readOnly: true },
         remainingCash: { type: "number", readOnly: true },
+        note: { type: "string", nullable: true, maxLength: 1000, readOnly: true, description: "v1.6 §18: set by the super admin when the invoice is generated" },
       },
     },
     SuperAdminDashboard: {
@@ -1960,7 +1978,14 @@ const paths: JsonObject = {
     post: {
       tags: ["Super Admin / Invoices"],
       summary: "Generate invoice for an organization",
-      
+      description: "The JSON body is optional (contract v1.6 §18).",
+      requestBody: {
+        ...jsonBody(
+          { type: "object", properties: { note: { type: "string", nullable: true, maxLength: 1000 } } },
+          { note: "Paid in two transfers." }
+        ),
+        required: false,
+      },
       parameters: [
         pathParam("orgId", "Organization UUID"),
         queryParam("startDate", { type: "string", format: "date" }, "Billing start date (YYYY-MM-DD)", true),
@@ -2175,7 +2200,7 @@ const paths: JsonObject = {
     get: {
       tags: ["Super Admin / Subscribers"],
       summary: "List subscribed organizations with their plan and organizations without a plan",
-      description: "Returns both organizations that have a plan (with their plan details) and organizations without a plan (`planId = null`). Permission: subscribers view.",
+      description: "Returns both organizations that have a plan (with their plan details) and organizations without a plan (`planId = null`). Permission: plans view (contract v1.5 §13).",
       responses: {
         ...okResponse(
           envelope(
@@ -3428,13 +3453,14 @@ const paths: JsonObject = {
           required: ["name", "phone", "password", "studentCodes"],
           properties: {
             name: { type: "string" },
-            phone: { type: "string", description: "Unique among parents" },
+            phone: { type: "string", description: "Unique among parents; the only login" },
+            alternativePhone: alternativePhoneProperty,
             password: { type: "string", minLength: 6 },
             studentCodes: { type: "array", minItems: 1, items: { type: "string" } },
             ...parentDeviceAuthProperties,
           },
         },
-        { name: "Hassan", phone: "+201222222222", password: "123456", studentCodes: ["STU-0001"] }
+        { name: "Hassan", phone: "+201222222222", alternativePhone: "+201233333333", password: "123456", studentCodes: ["STU-0001"] }
       ),
       responses: {
         ...createdResponse(
@@ -3528,7 +3554,7 @@ const paths: JsonObject = {
       tags: ["Parent App / Profile"],
       summary: "Get parent profile",
       responses: {
-        ...okResponse(envelope(ref("ParentUser"), examples.parentUser)),
+        ...okResponse(envelope(ref("ParentProfile"), examples.parentProfile)),
         ...errorResponses([401, 403, 404]),
       },
     },
@@ -3541,6 +3567,7 @@ const paths: JsonObject = {
           properties: {
             name: { type: "string" },
             phone: { type: "string" },
+            alternativePhone: alternativePhoneProperty,
             password: { type: "string", minLength: 6 },
             image: { allOf: [ref("FileUpload")], nullable: true },
           },
@@ -3548,7 +3575,7 @@ const paths: JsonObject = {
         { name: "Hassan Ali" }
       ),
       responses: {
-        ...okResponse(envelope(ref("ParentUser"), examples.parentUser)),
+        ...okResponse(envelope(ref("ParentProfile"), examples.parentProfile)),
         ...errorResponses([400, 401, 403, 404, 409]),
       },
     },
@@ -4710,7 +4737,7 @@ const paths: JsonObject = {
     description: "JWT Bearer token returned from /api/financial/login (panel financial, sub = department id)",
   };
 
-  // Student gains a read-only wallet balance. v1.5 §12.1: no bracelet field;
+  // Student gains a read-only wallet balance. v1.5 §14A.1: no bracelet field;
   // the bracelet is programmed with the server-generated studentCode.
   const student = schemas.Student as { required: string[]; properties: JsonObject };
   student.properties.walletBalance = { ...money("Read-only; changed only by wallet charges and bracelet payments"), readOnly: true };
@@ -4809,15 +4836,32 @@ const paths: JsonObject = {
   };
   schemas.ParentPurchase = {
     type: "object",
-    required: ["id", "studentId", "studentName", "department", "items", "total", "createdAt"],
+    required: ["id", "studentId", "studentName", "status", "rejectReason", "department", "items", "total", "createdAt"],
     properties: {
       id: { type: "string" },
       studentId: { type: "string" },
       studentName: { type: "string" },
+      status: { type: "string", enum: ["accepted", "rejected"] },
+      rejectReason: {
+        type: "string",
+        nullable: true,
+        enum: ["Purchase blocked", "Daily limit exceeded", "Insufficient balance", null],
+        description: "Null for an accepted purchase",
+      },
       department: { type: "object", required: ["id", "name", "nameAr"], properties: namePair },
       items: { type: "array", items: ref("PurchaseItem") },
       total: money(),
       createdAt: { type: "string", format: "date-time" },
+    },
+  };
+  schemas.PurchaseLimit = {
+    type: "object",
+    required: ["studentId", "dailyLimit", "spentToday", "remaining"],
+    properties: {
+      studentId: { type: "string" },
+      dailyLimit: { ...money("Null = no limit"), nullable: true },
+      spentToday: money("Accepted purchases of the current APP_TIMEZONE day, in every department"),
+      remaining: { ...money("dailyLimit − spentToday; null without a limit; negative when the limit was lowered below today's spending"), nullable: true },
     },
   };
   schemas.DepartmentTransaction = {
@@ -4919,11 +4963,14 @@ const paths: JsonObject = {
     id: "pu1",
     studentId: "s1",
     studentName: "Ahmed",
+    status: "accepted",
+    rejectReason: null,
     department: { id: "fd1", name: "School Market", nameAr: "ماركت المدرسة" },
     items: [itemExample],
     total: 25,
     createdAt: "2026-12-21T09:30:00Z",
   };
+  const purchaseLimitExample = { studentId: "s1", dailyLimit: 50, spentToday: 20, remaining: 30 };
   const blockExample = {
     id: "b1",
     studentId: "s1",
@@ -5172,7 +5219,7 @@ const paths: JsonObject = {
         tags: [ft("Pay")],
         summary: "Charge a student's wallet by studentCode (one transaction)",
         description:
-          "Contract v1.3 §8.5 and v1.5 §12.2: the student is found by studentCode (read from the bracelet as NDEF text, or typed) and must be in the department's organization. braceletNfcId is no longer accepted (400, strict body). Check order: 400 body, 404 student code (unknown or another organization), 403 Pro plan required, 403 Purchase blocked, 400 inactive or foreign variation, 400 Insufficient balance. The wallet is decremented with a conditional update and is never overdrawn.",
+          "Contract v1.3 §8.5 and v1.5 §14A.2: the student is found by studentCode (read from the bracelet as NDEF text, or typed) and must be in the department's organization. braceletNfcId is no longer accepted (400, strict body). Check order: 400 body, 404 student code (unknown or another organization), 403 Pro plan required, 403 Purchase blocked, 400 inactive or foreign variation, 400 Daily limit exceeded (v1.6 §17), 400 Insufficient balance. The wallet is decremented with a conditional update and is never overdrawn. Purchase blocked, Daily limit exceeded and Insufficient balance are stored as a rejected purchase (no money moves, the Idempotency-Key stays unused). The Daily limit exceeded body also has data { dailyLimit, spentToday, remaining }.",
         parameters: [idemHeader(true)],
         requestBody: jsonBody(
           {
@@ -5489,9 +5536,38 @@ const paths: JsonObject = {
     "/api/parents/purchases": {
       get: {
         tags: ["Parent App / Shop"],
-        summary: "Purchase history of a linked child",
+        summary: "Purchase history of a linked child (accepted and rejected)",
         parameters: [queryParam("studentId", { type: "string" }, "Linked child", true), ...pageParams, ...optionalDateRange],
         responses: { ...okResponse(paginated("ParentPurchase", parentPurchaseExample)), ...errorResponses([400, 401, 403, 404]) },
+      },
+    },
+    "/api/parents/purchase-limits": {
+      get: {
+        tags: ["Parent App / Shop"],
+        summary: "Daily purchase limit of a linked child (contract v1.6 §17)",
+        parameters: [queryParam("studentId", { type: "string" }, "Linked child", true)],
+        responses: {
+          ...okResponse(envelope(ref("PurchaseLimit"), purchaseLimitExample)),
+          ...errorResponses([400, 401, 403, 404]),
+        },
+      },
+      put: {
+        tags: ["Parent App / Shop"],
+        summary: "Set or remove the daily purchase limit of a linked child (contract v1.6 §17)",
+        description: "One limit per child, shared by all linked parents. null removes it.",
+        requestBody: jsonBody(
+          {
+            type: "object",
+            additionalProperties: false,
+            required: ["studentId", "dailyLimit"],
+            properties: { studentId: { type: "string" }, dailyLimit: { ...positiveMoney("Null removes the limit"), nullable: true } },
+          },
+          { studentId: "s1", dailyLimit: 50 }
+        ),
+        responses: {
+          ...okResponse(envelope(ref("PurchaseLimit"), purchaseLimitExample)),
+          ...errorResponses([400, 401, 403, 404]),
+        },
       },
     },
   });
@@ -5503,6 +5579,72 @@ const paths: JsonObject = {
   }
 }
 
+
+// ── Contract v1.6 §15: import rows (the row schema comes from the code) ──
+{
+  const schemas = components.schemas as Record<string, JsonObject>;
+  schemas.ImportResult = {
+    type: "object",
+    required: ["created", "failed"],
+    properties: {
+      created: { type: "integer" },
+      failed: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["row", "errors"],
+          properties: {
+            row: { type: "integer", minimum: 1, description: "Position in rows, starting at 1" },
+            errors: {
+              type: "array",
+              items: { type: "object", properties: { field: { type: "string" }, message: { type: "string" } } },
+            },
+          },
+        },
+      },
+    },
+  };
+  const targets: Array<[string, string, string, keyof typeof importRowSchemas]> = [
+    ["/api/organization/students", "Organization / Students", "students", "students"],
+    ["/api/organization/drivers", "Organization / Drivers", "drivers", "drivers"],
+    ["/api/organization/coordinators", "Organization / Coordinators", "coordinators", "coordinators"],
+    ["/api/organization/vehicles", "Organization / Vehicles", "vehicles", "vehicles"],
+    ["/api/organization/pickup-points", "Organization / Pickup Points", "pickup_points", "pickupPoints"],
+    ["/api/organization/admins", "Organization / Admins", "admins", "admins"],
+    ["/api/organization/admin", "Organization / Admins", "admins", "admins"],
+    ["/api/superadmin/country", "Super Admin / Countries", "countries", "countries"],
+    ["/api/superadmin/city", "Super Admin / Cities", "cities", "cities"],
+    ["/api/superadmin/organization/type", "Super Admin / Organization Types", "organization_types", "orgTypes"],
+    ["/api/superadmin/vehicle/type", "Super Admin / Vehicle Types", "vehicle_types", "vehicleTypes"],
+    ["/api/superadmin/organization", "Super Admin / Organizations", "organizations", "organizations"],
+    ["/api/superadmin/admin", "Super Admin / Admins", "admins", "admins"],
+  ];
+  for (const [base, fallbackTag, permission, key] of targets) {
+    const row = z.toJSONSchema(importRowSchemas[key], { io: "input", target: "openapi-3.0", unrepresentable: "any" }) as JsonObject;
+    const listOp = (paths[base] as Record<string, JsonObject> | undefined)?.get;
+    (paths as JsonObject)[`${base}/import`] = {
+      post: {
+        tags: listOp?.tags ?? [fallbackTag],
+        summary: `Import ${permission.replace("_", " ")} from table rows (contract v1.6 §15)`,
+        description: `At most ${MAX_IMPORT_ROWS} rows. Each row follows the rules of the create endpoint and is saved on its own: a failed row never stops the others. Files are not imported. Blank cells count as missing; an unknown column fails its row. Permission: ${permission} create.`,
+        requestBody: jsonBody({
+          type: "object",
+          required: ["rows"],
+          properties: { rows: { type: "array", minItems: 1, maxItems: MAX_IMPORT_ROWS, items: row } },
+        }),
+        responses: {
+          ...okResponse(
+            envelope(ref("ImportResult"), {
+              created: 18,
+              failed: [{ row: 4, errors: [{ field: "phone", message: "phone is required" }] }],
+            })
+          ),
+          ...errorResponses([400, 401, 403]),
+        },
+      },
+    };
+  }
+}
 
 // Contract v1.3 Phase 4: the HTTP actions that also send a trip:status socket event.
 {

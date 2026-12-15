@@ -4,6 +4,8 @@ model Parent {
   id               String                   @id @default(uuid())
   name             String
   phone            String                   @unique
+  /// Contact only (contract v1.6 §16): never used to log in, not unique.
+  alternativePhone String?                  @map("alternative_phone")
   password         String
   image            String?
   createdAt        DateTime                 @default(now()) @map("created_at")

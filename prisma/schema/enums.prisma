@@ -178,3 +178,9 @@ enum DepartmentTransactionType {
   payoutHold
   payoutRejected
 }
+
+/// Contract v1.6 §17.
+enum PurchaseStatus {
+  accepted
+  rejected
+}

@@ -215,6 +215,47 @@ describe("Phase 3 routes over HTTP", () => {
     assert.equal((await req("POST", "/api/parents/blocks", { token: tokens.parentFree, body: {} })).status, 403);
   });
 
+  it("v1.6 §17 over HTTP: PUT/GET /purchase-limits (Pro gate), the sale above the limit returns data and a retry with the same key works", async () => {
+    const put = (token: string, body: unknown) => req("PUT", "/api/parents/purchase-limits", { token, body });
+    assert.equal((await put(tokens.parentFree, { studentId: "s1", dailyLimit: 15 })).status, 403);
+    assert.equal((await put(tokens.parentPro, { studentId: "s1" })).status, 400);
+    assert.equal((await put(tokens.parentPro, { studentId: "s2", dailyLimit: 15 })).status, 404);
+    assert.deepEqual((await put(tokens.parentPro, { studentId: "s1", dailyLimit: 15 })).body.data, { studentId: "s1", dailyLimit: 15, spentToday: 0, remaining: 15 });
+    assert.equal((await req("GET", "/api/parents/purchase-limits", { token: tokens.parentPro })).status, 400);
+
+    const sale = {
+      token: tokens.financial,
+      body: { studentCode: "STU-0001", items: [{ productId: "pJuice", variationId: "vSmall", quantity: 2 }] },
+      headers: { "Idempotency-Key": "pay-limit-01" },
+    };
+    const refused = await req("POST", "/api/financial/pay", sale);
+    assert.equal(refused.status, 400);
+    assert.deepEqual(refused.body, {
+      message: "Daily limit exceeded",
+      errors: [{ field: "items", message: "Daily limit exceeded" }],
+      data: { dailyLimit: 15, spentToday: 0, remaining: 15 },
+    });
+    await put(tokens.parentPro, { studentId: "s1", dailyLimit: null });
+    assert.equal((await req("POST", "/api/financial/pay", sale)).status, 201);
+    const history = await req("GET", "/api/parents/purchases?studentId=s1", { token: tokens.parentPro });
+    assert.deepEqual(history.body.data.items.map((p: { status: string }) => p.status).sort(), ["accepted", "rejected"]);
+  });
+
+  it("v1.6 §15 over HTTP: every import route exists before /:id, needs create, and checks the body", async () => {
+    const org = ["students", "drivers", "coordinators", "vehicles", "pickup-points", "admins", "admin"].map((r) => `/api/organization/${r}/import`);
+    const sa = ["country", "city", "organization/type", "vehicle/type", "organization", "admin"].map((r) => `/api/superadmin/${r}/import`);
+    for (const path of org) {
+      assert.equal((await req("POST", path, { token: tokens.orgLimited, body: { rows: [{}] } })).status, 403, path);
+      assert.equal((await req("POST", path, { token: tokens.org, body: { rows: [] } })).status, 400, path);
+      const r = await req("POST", path, { token: tokens.org, body: { rows: [{}] } });
+      assert.equal(r.status, 200, path);
+      assert.deepEqual([r.body.data.created, r.body.data.failed[0].row], [0, 1], path);
+    }
+    for (const path of sa) {
+      assert.equal((await req("POST", path, { token: tokens.superView, body: { rows: [{}] } })).status, 403, path);
+    }
+  });
+
   it("parent purchases: history of a linked child with snapshots; 404 for another child", async () => {
     await req("POST", "/api/financial/pay", {
       token: tokens.financial,

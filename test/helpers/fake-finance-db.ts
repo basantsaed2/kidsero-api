@@ -13,7 +13,9 @@
  * first, so two concurrent transactions really interleave, like two MySQL
  * connections. Each transaction keeps an undo log and rolls back when its
  * callback throws. Correctness under concurrency therefore has to come from the
- * code's conditional updates, which is exactly what the tests check.
+ * code's conditional updates, which is exactly what the tests check. The one
+ * exception is SELECT ... FOR UPDATE on students by student_code (the payment
+ * lock), which is held until the transaction ends, like InnoDB.
  */
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -120,7 +122,8 @@ const DEFAULTS: Record<string, () => Row> = {
   Product: () => ({ isActive: true, image: null }),
   ProductVariation: () => ({ isActive: true }),
   Payout: () => ({ status: "pending", note: null, rejectReason: null, decidedAt: null, decidedByAdminId: null }),
-  Student: () => ({ walletBalance: new Prisma.Decimal(0), organizationId: null }),
+  Student: () => ({ walletBalance: new Prisma.Decimal(0), organizationId: null, dailyPurchaseLimit: null }),
+  Purchase: () => ({ status: "accepted", rejectReason: null }),
   WalletTransaction: () => ({ paymentId: null, purchaseId: null, parentId: null }),
   Payment: () => ({ status: "pending", claimedAt: null, claimedRef: null, paidAt: null, currency: "EGP", paymobTransactionId: null }),
   IdempotencyKey: () => ({ responseStatus: null, responseBody: null }),
@@ -361,7 +364,7 @@ export class FakeFinanceDb {
   }
 
   private isDecimalField(k: string) {
-    return ["amount", "price", "total", "unitPrice", "lineTotal", "walletBalance", "availableBalance", "pendingPayout"].includes(k);
+    return ["amount", "price", "total", "unitPrice", "lineTotal", "walletBalance", "availableBalance", "pendingPayout", "dailyPurchaseLimit"].includes(k);
   }
 
   // ── model API ────────────────────────────────────────────────────────────
@@ -531,10 +534,25 @@ export class FakeFinanceDb {
     };
   }
 
-  private client(undo: Undo[]) {
+  private locks = new Map<string, Promise<void>>();
+
+  private client(undo: Undo[], onEnd?: Array<() => void>) {
     const c: Row = {};
     for (const accessor of Object.keys(ACCESSORS)) c[accessor] = this.modelApi(accessor, undo);
-    c.$queryRaw = async () => [];
+    c.$queryRaw = async (sql: TemplateStringsArray, ...values: unknown[]) => {
+      await tick();
+      if (onEnd && /students WHERE student_code = [^]*FOR UPDATE/.test(sql.join("?"))) {
+        const key = String(values[0]);
+        while (this.locks.has(key)) await this.locks.get(key);
+        let release!: () => void;
+        this.locks.set(key, new Promise<void>((r) => (release = r)));
+        onEnd.push(() => {
+          this.locks.delete(key);
+          release();
+        });
+      }
+      return [];
+    };
     return c;
   }
 
@@ -547,12 +565,15 @@ export class FakeFinanceDb {
     root.$transaction = async (fn: (tx: unknown) => Promise<unknown>) => {
       this.transactions++;
       const undo: Undo[] = [];
+      const onEnd: Array<() => void> = [];
       try {
-        return await fn(this.client(undo));
+        return await fn(this.client(undo, onEnd));
       } catch (err) {
         this.rollbacks++;
         for (const u of undo.reverse()) u();
         throw err;
+      } finally {
+        for (const end of onEnd) end();
       }
     };
     for (const name of [...Object.keys(ACCESSORS), "$transaction", "$queryRaw"]) {

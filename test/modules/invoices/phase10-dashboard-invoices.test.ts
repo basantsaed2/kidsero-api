@@ -119,6 +119,7 @@ describe("Phase 10: Dashboards & Invoices", () => {
         totalVehicles: data.totalVehicles,
         cash: data.cash,
         remainingCash: data.remainingCash,
+        note: data.note,
         organization: { name: "Future School", nameAr: "مدرسة المستقبل" },
       };
     }) as unknown as typeof invoicesRepository.create;
@@ -126,9 +127,10 @@ describe("Phase 10: Dashboards & Invoices", () => {
     const inv = await invoicesService.generateForOrg("org-1", {
       startDate: "2026-10-01",
       endDate: "2026-10-31",
-    });
+    }, "Paid in two transfers.");
 
     assert.equal(attempts, 2);
+    assert.equal(inv.note, "Paid in two transfers.");
     assert.equal(inv.invoiceNum, "INV-2026-0006");
     // (50-20)*10 + (3-1)*100 = 300 + 200 = 500
     assert.equal(inv.cash, 500);

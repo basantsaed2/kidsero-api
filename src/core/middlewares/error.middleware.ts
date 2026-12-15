@@ -14,6 +14,7 @@ export function errorHandler(
     return res.status(err.statusCode).json({
       message: err.message,
       errors: err.errors,
+      ...(err.data !== undefined ? { data: err.data } : {}),
     });
   }
 

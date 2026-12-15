@@ -9,7 +9,7 @@ import { FakeFinanceDb } from "../../helpers/fake-finance-db";
 import { money, seedFinance } from "../../helpers/finance-seed";
 
 /** Contract v1.3 §8.5: POST /api/financial/pay. */
-describe("Bracelet payment by studentCode (contract v1.3 §8.5, v1.5 §12.2)", () => {
+describe("Bracelet payment by studentCode (contract v1.3 §8.5, v1.5 §14A.2)", () => {
   let db: FakeFinanceDb;
   const actor = { panel: "financial" as const, id: "dIn" };
   const pay = (items: Array<{ productId: string; variationId: string; quantity: number }>, code = "STU-0001", dept = "dIn", org = "oA") =>
@@ -137,7 +137,8 @@ describe("Bracelet payment by studentCode (contract v1.3 §8.5, v1.5 §12.2)", (
     );
     assert.equal(money(student("s1").walletBalance), "50.00");
     assert.equal(money(dept("dIn").availableBalance), "0.00");
-    assert.equal(db.t("Purchase").length + db.t("AuditLog").length, 0);
+    assert.deepEqual(db.t("Purchase").map((p) => [p.status, p.rejectReason, money(p.total)]), [["rejected", "Insufficient balance", "60.00"]]);
+    assert.equal(db.t("AuditLog").length, 0);
     assert.equal(db.t("WalletTransaction").filter((w) => w.type === "purchase").length, 0);
     // 50.20 against 50.00 fails by one piaster...
     await assert.rejects(
@@ -164,7 +165,7 @@ describe("Bracelet payment by studentCode (contract v1.3 §8.5, v1.5 §12.2)", (
     assert.equal(failed.reason.message, "Insufficient balance");
     assert.equal(money(student("s1").walletBalance), "20.00");
     assert.equal(money(dept("dIn").availableBalance), "30.00");
-    assert.equal(db.t("Purchase").length, 1);
+    assert.deepEqual(db.t("Purchase").map((p) => p.status).sort(), ["accepted", "rejected"]);
     assert.equal(db.t("DepartmentTransaction").length, 1);
     assert.deepEqual(await reconcile(prisma), []);
   });

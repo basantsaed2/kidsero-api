@@ -30,16 +30,26 @@ function requirePlatformWithToken(
   }
 }
 
-/** POST /api/parents/signup (contract v2 §4.1 + optional device keys). */
+export const SAME_ALTERNATIVE_PHONE_MESSAGE = "alternativePhone cannot be the same as phone";
+
+/** optional, null = none, not unique, never a login. */
+const alternativePhoneSchema = z.string().trim().min(1, "alternativePhone cannot be empty").max(191).nullable().optional();
+
+/** POST /api/parents/signup  + optional device keys). */
 export const parentSignupSchema = z
   .object({
     name: z.string().trim().min(1, "Name is required"),
     phone: z.string().trim().min(1, "Phone is required"),
+    alternativePhone: alternativePhoneSchema,
     password: z.string().min(6, "Password must be at least 6 characters"),
     studentCodes: studentCodesSchema,
     ...optionalDeviceFields,
   })
-  .superRefine(requirePlatformWithToken);
+  .superRefine(requirePlatformWithToken)
+  .refine((v) => !v.alternativePhone || v.alternativePhone !== v.phone, {
+    path: ["alternativePhone"],
+    message: SAME_ALTERNATIVE_PHONE_MESSAGE,
+  });
 
 /** POST /api/parents/login (contract v2 §4.2 + optional device keys). */
 export const parentLoginSchema = z
@@ -67,6 +77,7 @@ export const parentLogoutSchema = z.preprocess(
 export const updateParentProfileSchema = z.object({
   name: z.string().trim().min(1, "Name cannot be empty").optional(),
   phone: z.string().trim().min(1, "Phone cannot be empty").optional(),
+  alternativePhone: alternativePhoneSchema,
   password: z.string().min(6, "Password must be at least 6 characters").optional(),
   image: fileUploadSchema.nullable().optional(),
 });

@@ -11,7 +11,7 @@ export const studentListQuerySchema = z.object({
 });
 
 /**
- * Contract v1.5 §12.1: there is no bracelet field on the student (the bracelet
+ * there is no bracelet field on the student (the bracelet)
  * carries the server-generated studentCode). studentCode and walletBalance are
  * never accepted; unknown keys are stripped like on the other student bodies.
  */

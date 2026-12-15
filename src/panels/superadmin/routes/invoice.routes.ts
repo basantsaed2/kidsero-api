@@ -2,6 +2,7 @@ import { Router } from "express";
 import { can } from "../../../core/middlewares/permissions.middleware";
 import { validate } from "../../../core/middlewares/validate.middleware";
 import {
+  generateInvoiceBodySchema,
   generateInvoiceQuerySchema,
   invoiceDateRangeQuerySchema,
 } from "../../../modules/invoices/invoices.schema";
@@ -19,7 +20,7 @@ router.get(
 router.post(
   "/generate-invoice/:orgId",
   can("invoices", "create"),
-  validate({ query: generateInvoiceQuerySchema }),
+  validate({ query: generateInvoiceQuerySchema, body: generateInvoiceBodySchema }),
   superadminInvoiceController.generate
 );
 

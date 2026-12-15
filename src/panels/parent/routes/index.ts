@@ -15,6 +15,7 @@ import walletRoutes from "./wallet.routes";
 import departmentRoutes from "./department.routes";
 import blockRoutes from "./block.routes";
 import purchaseRoutes from "./purchase.routes";
+import purchaseLimitRoutes from "./purchase-limit.routes";
 
 const router = Router();
 
@@ -32,5 +33,6 @@ router.use("/wallet", walletRoutes);
 router.use("/departments", departmentRoutes);
 router.use("/blocks", blockRoutes);
 router.use("/purchases", purchaseRoutes);
+router.use("/purchase-limits", purchaseLimitRoutes);
 
 export default router;

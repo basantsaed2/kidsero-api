@@ -69,7 +69,7 @@ export const vehiclesRepository = {
       busNum: string;
       plateNum: string;
       maxSeats: number;
-      licenseImage: string;
+      licenseImage: string | null;
       licenseExpiryDate: string;
       vehicleTypeId: string;
       busImage: string | null;

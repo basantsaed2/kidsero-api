@@ -2,7 +2,7 @@ import { z } from "zod";
 import { dateSchema, endNotBeforeStart } from "../../core/utils/date-range";
 
 /**
- * POST /api/financial/pay (contract v1.3 §8.5, v1.5 §12.2: the student is found
+ * POST /api/financial/pay : the student is found
  * by studentCode, read from the bracelet or typed). Strict: extra keys, such as
  * the old braceletNfcId, → 400.
  */

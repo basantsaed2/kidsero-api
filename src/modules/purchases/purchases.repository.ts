@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, PurchaseStatus } from "@prisma/client";
 import { forDepartment, prisma } from "../../prisma/client";
 
 type Tx = Prisma.TransactionClient;
@@ -12,11 +12,27 @@ export const purchaseInclude = {
 export type PurchaseWithItems = Prisma.PurchaseGetPayload<{ include: typeof purchaseInclude }>;
 
 export const purchasesRepository = {
-  /** The student with this studentCode (v1.5 §12.2), only when the student is in `organizationId`. */
+  /**
+   * Locks the student row until the transaction ends, so two payments of one
+   * student run one after the other (the daily limit is a sum, v1.6 §17). It
+   * must be the FIRST statement of the transaction: the snapshot is then taken
+   * after the wait and sees the purchase that was just committed.
+   */
+  async lockStudentByCode(tx: Tx, studentCode: string): Promise<void> {
+    await tx.$queryRaw`SELECT id FROM students WHERE student_code = ${studentCode} FOR UPDATE`;
+  },
+
+  /** Σ accepted purchases of the student in a createdAt range, in every department. */
+  async spentInRange(db: Tx | typeof prisma, studentId: string, createdAt: Prisma.DateTimeFilter): Promise<Prisma.Decimal> {
+    const agg = await db.purchase.aggregate({ where: { studentId, status: "accepted", createdAt }, _sum: { total: true } });
+    return new Prisma.Decimal(agg._sum.total ?? 0);
+  },
+
+  /** The student with this studentCode (v1.5 §14A.2), only when the student is in `organizationId`. */
   findStudentByCode(tx: Tx, studentCode: string, organizationId: string) {
     return tx.student.findFirst({
       where: { studentCode, organizationId },
-      select: { id: true, name: true, studentCode: true, walletBalance: true },
+      select: { id: true, name: true, studentCode: true, walletBalance: true, dailyPurchaseLimit: true },
     });
   },
 
@@ -56,7 +72,7 @@ export const purchasesRepository = {
 
   create(
     tx: Tx,
-    data: { departmentId: string; studentId: string; total: Prisma.Decimal },
+    data: { departmentId: string; studentId: string; total: Prisma.Decimal; status?: PurchaseStatus; rejectReason?: string },
     items: Prisma.PurchaseItemCreateWithoutPurchaseInput[] | Prisma.PurchaseItemUncheckedCreateWithoutPurchaseInput[]
   ) {
     return tx.purchase.create({
@@ -74,15 +90,15 @@ export const purchasesRepository = {
     return { items: items as PurchaseWithItems[], total };
   },
 
-  /** Sales of one department in a createdAt range (forDepartment scope). */
+  /** Accepted sales of one department in a createdAt range (forDepartment scope). */
   salesSummary(departmentId: string, createdAt: Prisma.DateTimeFilter) {
-    return forDepartment(departmentId).purchase.aggregate({ where: { createdAt }, _sum: { total: true }, _count: { _all: true } });
+    return forDepartment(departmentId).purchase.aggregate({ where: { createdAt, status: "accepted" }, _sum: { total: true }, _count: { _all: true } });
   },
 
   itemsByCategory(departmentId: string, createdAt: Prisma.DateTimeFilter) {
     return prisma.purchaseItem.groupBy({
       by: ["categoryId"],
-      where: { purchase: { departmentId, createdAt } },
+      where: { purchase: { departmentId, createdAt, status: "accepted" } },
       _sum: { quantity: true, lineTotal: true },
     });
   },
@@ -90,7 +106,7 @@ export const purchasesRepository = {
   itemsByVariation(departmentId: string, createdAt: Prisma.DateTimeFilter) {
     return prisma.purchaseItem.groupBy({
       by: ["productId", "variationId"],
-      where: { purchase: { departmentId, createdAt } },
+      where: { purchase: { departmentId, createdAt, status: "accepted" } },
       _sum: { quantity: true, lineTotal: true },
     });
   },

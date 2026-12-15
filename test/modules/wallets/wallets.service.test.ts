@@ -1,7 +1,8 @@
 import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { Prisma } from "@prisma/client";
-import { BadRequestError, NotFoundError } from "../../../src/core/errors/app-error";
+import { IdempotencyHandle } from "../../../src/core/middlewares/idempotency.middleware";
+import { AppError, BadRequestError, NotFoundError } from "../../../src/core/errors/app-error";
 import { fileStorage } from "../../../src/core/utils/file-storage";
 import { creditWalletFromPayment, walletsService } from "../../../src/modules/wallets/wallets.service";
 import { walletChargeSchema } from "../../../src/modules/wallets/wallets.schema";
@@ -151,9 +152,66 @@ describe("Parent wallet charge with paymentMethodId", () => {
     assert.equal(r.status, "processing");
     assert.equal(r.receipt, null);
     assert.equal(r.amount, 50);
-    assert.ok("checkout" in r && r.checkout.publicKey === "pk_test_example");
+    assert.equal(r.checkout?.publicKey, "pk_test_example");
     assert.equal(gateway.intentions.length, 1);
     assert.equal(gateway.intentions[0]!.input.amountCents, 5000);
+  });
+
+  describe("Idempotency-Key (contract v1.5 §12)", () => {
+    let handle: IdempotencyHandle;
+    let stored: Array<{ data: Record<string, unknown> }>;
+
+    beforeEach(() => {
+      stored = [];
+      let pending: typeof stored = [];
+      // Like the real key row: the stored response only survives a commit.
+      const run = (prisma as unknown as { $transaction: (fn: (tx: object) => unknown) => Promise<unknown> }).$transaction;
+      Object.defineProperty(prisma, "$transaction", {
+        configurable: true,
+        value: (fn: (tx: object) => unknown) =>
+          run(async (tx) => {
+            pending = [];
+            const out = await fn(tx);
+            stored.push(...pending);
+            return out;
+          }),
+      });
+      handle = {
+        scope: "parent:par-1",
+        key: "charge-key-1",
+        endpoint: "POST /api/parents/wallet/charge",
+        requestHash: "h",
+        begin: async () => undefined,
+        finish: async (_tx, _status, body) => void pending.push(JSON.parse(JSON.stringify(body))),
+      };
+    });
+
+    it("manual: the stored body is exactly the first response", async () => {
+      const r = await walletsService.charge("par-1", { studentId: "s1", amount: 25, paymentMethodId: "pm-manual", receipt: PNG }, handle);
+      assert.equal(stored.length, 1);
+      assert.deepEqual(stored[0]!.data, r);
+      assert.deepEqual(Object.keys(r).sort(), ["amount", "paymentId", "paymentMethod", "receipt", "status", "studentId"]);
+    });
+
+    it("integration: the stored body has the checkout", async () => {
+      const r = await walletsService.charge("par-1", { studentId: "s1", amount: 25, paymentMethodId: "pm-card" }, handle);
+      assert.ok(r.checkout);
+      assert.deepEqual(stored.map((s) => s.data), [r]);
+    });
+
+    it("gateway failure: 502, payment failed, the key is not stored so a retry works", async () => {
+      const original = gateway.createIntention;
+      gateway.createIntention = async () => {
+        throw new Error("gateway down");
+      };
+      const body = { studentId: "s1", amount: 25, paymentMethodId: "pm-card" };
+      await assert.rejects(() => walletsService.charge("par-1", body, handle), (e: unknown) => e instanceof AppError && e.statusCode === 502);
+      assert.equal(stored.length, 0);
+      assert.deepEqual([...db.payments.values()].map((p) => p.status), ["failed"]);
+      gateway.createIntention = original;
+      assert.equal((await walletsService.charge("par-1", body, handle)).status, "processing");
+      assert.equal(stored.length, 1);
+    });
   });
 
   it("404 for unlinked child; 400 for missing/inactive paymentMethodId", async () => {

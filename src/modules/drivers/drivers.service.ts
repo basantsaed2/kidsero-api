@@ -7,6 +7,7 @@ import { driversRepository } from "./drivers.repository";
 import {
   CreateCoordinatorInput,
   CreateDriverInput,
+  ImportDriverInput,
   UpdateCoordinatorInput,
   UpdateDriverInput,
 } from "./drivers.schema";
@@ -72,8 +73,9 @@ export const driversService = {
   async create(
     organizationId: string,
     type: DriverType,
-    input: CreateDriverInput | CreateCoordinatorInput
+    row: CreateDriverInput | CreateCoordinatorInput | ImportDriverInput
   ) {
+    const input: CreateCoordinatorInput = row;
     const existingPhone = await driversRepository.findByPhoneGlobal(input.phone);
     if (existingPhone) {
       throw new ConflictError("Phone number already exists", [
@@ -81,7 +83,7 @@ export const driversService = {
       ]);
     }
 
-    const driverInput = input as CreateDriverInput;
+    const driverInput = row as ImportDriverInput & Partial<CreateDriverInput>;
     const savedFiles: string[] = [];
 
     try {

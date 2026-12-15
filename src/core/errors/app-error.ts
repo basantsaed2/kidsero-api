@@ -7,19 +7,21 @@ export class AppError extends Error {
   public readonly statusCode: number;
   public readonly errors: ValidationErrorItem[];
   public readonly isOperational: boolean;
+  public readonly data: unknown;
 
-  constructor(statusCode: number, message: string, errors: ValidationErrorItem[] = []) {
+  constructor(statusCode: number, message: string, errors: ValidationErrorItem[] = [], data?: unknown) {
     super(message);
     this.statusCode = statusCode;
     this.errors = errors;
+    this.data = data;
     this.isOperational = true;
     Object.setPrototypeOf(this, new.target.prototype);
   }
 }
 
 export class BadRequestError extends AppError {
-  constructor(message = "Bad request", errors: ValidationErrorItem[] = []) {
-    super(400, message, errors);
+  constructor(message = "Bad request", errors: ValidationErrorItem[] = [], data?: unknown) {
+    super(400, message, errors, data);
   }
 }
 

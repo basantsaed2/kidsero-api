@@ -6,7 +6,8 @@
  * child = the student's name; stop = the child's pickup point name
  * (pickupPointNameAr for ar, pickupPointName for en); organization = the
  * requesting organization of a transfer (nameAr for ar, name for en);
- * plan = the paid parent plan of a payment notification (planNameAr for ar).
+ * plan = the paid parent plan of a payment notification (planNameAr for ar);
+ * empty for a wallet charge, whose text names the child instead.
  * paymentRejected never carries the reason: the app reads it from
  * GET /api/parents/payments/{referenceId}.
  */
@@ -54,11 +55,13 @@ export const PUSH_MESSAGES: Record<
     },
     paymentApproved: {
       title: () => "تم قبول الدفع",
-      body: ({ plan }) => `تم قبول دفعتك وبدأ اشتراكك في ${plan}`,
+      body: ({ plan, child }) =>
+        plan ? `تم قبول دفعتك وبدأ اشتراكك في ${plan}` : `تم قبول دفعتك وشحن محفظة ${child}`,
     },
     paymentRejected: {
       title: () => "تم رفض الدفع",
-      body: ({ plan }) => `تم رفض دفعتك لاشتراك ${plan}. افتح التطبيق لمعرفة السبب`,
+      body: ({ plan, child }) =>
+        `تم رفض دفعتك ${plan ? `لاشتراك ${plan}` : `لشحن محفظة ${child}`}. افتح التطبيق لمعرفة السبب`,
     },
   },
   en: {
@@ -85,11 +88,15 @@ export const PUSH_MESSAGES: Record<
     },
     paymentApproved: {
       title: () => "Payment approved",
-      body: ({ plan }) => `Your payment was approved and your ${plan} subscription has started`,
+      body: ({ plan, child }) =>
+        plan
+          ? `Your payment was approved and your ${plan} subscription has started`
+          : `Your payment was approved and ${child}'s wallet has been charged`,
     },
     paymentRejected: {
       title: () => "Payment rejected",
-      body: ({ plan }) => `Your payment for ${plan} was rejected. Open the app to see the reason`,
+      body: ({ plan, child }) =>
+        `Your payment for ${plan || `${child}'s wallet`} was rejected. Open the app to see the reason`,
     },
   },
 };

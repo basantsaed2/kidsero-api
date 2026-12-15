@@ -17,6 +17,8 @@ model Student {
   studentImage        String?                  @map("student_image")
   /// Contract v1.3 §6.2: changed only by a parent charge or a department sale.
   walletBalance       Decimal                  @default(0) @map("wallet_balance") @db.Decimal(12, 2)
+  /// Contract v1.6 §17: most the student may spend per APP_TIMEZONE day; null = no limit.
+  dailyPurchaseLimit  Decimal?                 @map("daily_purchase_limit") @db.Decimal(12, 2)
   createdAt           DateTime                 @default(now()) @map("created_at")
   updatedAt           DateTime                 @updatedAt @map("updated_at")
   tripStudents        TripStudent[]

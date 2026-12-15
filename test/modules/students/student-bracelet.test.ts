@@ -6,10 +6,10 @@ import { studentsService } from "../../../src/modules/students/students.service"
 import { createStudentSchema, updateStudentSchema } from "../../../src/modules/students/students.schema";
 
 /**
- * Contract v1.5 §12.1: there is no bracelet field on the student; the bracelet
+ * Contract v1.5 §14A.1: there is no bracelet field on the student; the bracelet
  * carries the server-generated studentCode. walletBalance stays read-only (v1.3 §6.2).
  */
-describe("Student bracelet and wallet (contract v1.5 §12.1, v1.3 §6.2)", () => {
+describe("Student bracelet and wallet (contract v1.5 §14A.1, v1.3 §6.2)", () => {
   const original = { ...studentsRepository };
   const row = (over: Record<string, unknown> = {}) => ({
     id: "s1",

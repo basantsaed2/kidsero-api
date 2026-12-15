@@ -65,11 +65,10 @@ export const studentsRepository = {
   },
 
   async findLatestStudentCode(): Promise<string | null> {
-    const latest = await prisma.student.findFirst({
-      orderBy: { studentCode: "desc" },
-      select: { studentCode: true },
-    });
-    return latest?.studentCode ?? null;
+    // Longest first: as plain text "STU-9999" sorts after "STU-10000".
+    const rows = await prisma.$queryRaw<Array<{ student_code: string }>>`
+      SELECT student_code FROM students ORDER BY CHAR_LENGTH(student_code) DESC, student_code DESC LIMIT 1`;
+    return rows[0]?.student_code ?? null;
   },
 
   create(

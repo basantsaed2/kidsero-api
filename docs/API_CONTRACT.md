@@ -1,5 +1,11 @@
 # KIDSERO API CONTRACT (v1.2)
 
+*Version 1.7 is added at the end of this document. Aboneh is a private bus subscription, separate from a school. A student may be in one school and on Aboneh at the same time.*
+
+*Version 1.6 is added at the end of this document. Spreadsheet import, the parent alternative phone, the daily purchase limit, and the invoice note are specified there.*
+
+*Version 1.5 is added at the end of this document. Wallet top-up no longer uses paymentReference. A manual top-up waits for approval. A gateway top-up is credited only after the Paymob callback.*
+
 *Version 1.4 is added at the end of this document. Creating an organization now requires a school plan. Parent plan payment no longer uses paymentReference. It uses a manual receipt or a gateway integration.*
 
 *Version 1.3 is added at the end of this document. Three rules in the earlier pages are replaced: a student who already belongs to a school moves only after the parent accepts, a morning stop cannot be left before the boarding list is sent, and an afternoon trip starts with the list of students the driver is taking home.*
@@ -2392,7 +2398,7 @@ Removes that block. **404** if it is not owned by this parent. Response data is 
 
 #### GET `/purchases`
 
-Query: `studentId` (required), `page`, `limit`, `startDate`, `endDate`. Requires financial access.
+Query: studentId (required), page, limit, startDate, endDate. Requires financial access. Each item includes status: accepted or rejected. rejectReason is null when the purchase was accepted. When it was rejected, rejectReason is Daily limit exceeded, Purchase blocked, or Insufficient balance. A rejected purchase is stored and listed here. It was not taken from the wallet, and it was not added to the department balance.
 
 ```json
 {
@@ -2403,6 +2409,8 @@ Query: `studentId` (required), `page`, `limit`, `startDate`, `endDate`. Requires
         "id": "pu1",
         "studentId": "s1",
         "studentName": "Ahmed",
+        "status": "accepted",
+        "rejectReason": null,
         "department": {
           "id": "fd1",
           "name": "School Supermarket",
@@ -2421,9 +2429,34 @@ Query: `studentId` (required), `page`, `limit`, `startDate`, `endDate`. Requires
         ],
         "total": 20,
         "createdAt": "2026-12-07T11:05:00Z"
+      },
+      {
+        "id": "pu2",
+        "studentId": "s1",
+        "studentName": "Ahmed",
+        "status": "rejected",
+        "rejectReason": "Daily limit exceeded",
+        "department": {
+          "id": "fd1",
+          "name": "School Supermarket",
+          "nameAr": "سوبر ماركت المدرسة"
+        },
+        "items": [
+          {
+            "productName": "Juice",
+            "productNameAr": "عصير",
+            "variationName": "Large",
+            "variationNameAr": "كبير",
+            "quantity": 1,
+            "unitPrice": 15,
+            "lineTotal": 15
+          }
+        ],
+        "total": 15,
+        "createdAt": "2026-12-07T11:20:00Z"
       }
     ],
-    "pagination": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 }
+    "pagination": { "page": 1, "limit": 20, "total": 2, "totalPages": 1 }
   }
 }
 ```
@@ -2723,15 +2756,247 @@ If the parent already has an active subscription at approval time, the response 
 
 ## KIDSERO API CONTRACT (v1.5)
 
-Version 1.5 replaces braceletNfcId with studentCode for bracelet payment. Everything in v1.2, v1.3, and v1.4 still applies except the items below.
+Version 1.5 adds the super-admin student list, wallet totals on the parent list, schools with and without a plan, and Paymob checkout for wallet charges. It also defines the `Idempotency-Key` header.
 
-### 12. Bracelet pay uses studentCode
+`POST /api/parents/wallet/charge` no longer accepts `paymentReference`. It uses `paymentMethodId` and, for a manual method, a receipt. That replaces the charge request in section 9.2.
 
-#### 12.1 Student record
+The integration response of `POST /api/parents/subscribe` in section 11.5 also gains the `checkout` object defined in section 14. The manual subscribe flow is unchanged.
+
+Every response below uses the envelope from section 0.3. The JSON examples are the `data` value.
+
+### 12. Idempotency-Key
+
+Header name: `Idempotency-Key`
+
+The value is 8 to 128 characters and must match `^[A-Za-z0-9_.:-]+$`. Any other value returns **400**.
+
+The key is stored for the authenticated actor, scoped as `panel:actorId`, for 24 hours.
+
+| **Case** | **Result** |
+|---|---|
+| Same key and the same request body | The stored response is returned again. The response includes the header Idempotent-Replay: true. The action is not run again. |
+| Same key and a different request body | **422** |
+| Same key while the first request is still running | **409** |
+| The first request failed or was rolled back | The key is not consumed. The client may retry it. |
+
+| **Endpoint** | **Header** |
+|---|---|
+| POST /api/financial/pay | Required. **400** if it is missing. |
+| POST /api/parents/wallet/charge | Optional |
+| POST /api/financial/payouts | Optional |
+| POST /api/organization/financial-departments/{id}/payouts | Optional |
+
+### 13. Super admin lists
+
+#### GET `/students`
+
+Permission: `students` with action `view` (`students:view`). A caller without it receives **403**.
+
+Query: `page`, `limit` (maximum 100), `search`, `organizationId`.
+
+`search` matches `name`, `studentCode`, and `parentNum`. `organizationId` is optional. When it is sent, only students currently in that organization are returned.
+
+```json
+{
+  "items": [
+    {
+      "id": "s1",
+      "name": "Ahmed",
+      "studentCode": "STU-0001",
+      "grade": "G5",
+      "classroom": "A",
+      "parentNum": "+201222222222",
+      "studentImage": "https://cdn.kidsero.com/uploads/students/s1.png",
+      "walletBalance": 50,
+      "zoneId": "z1",
+      "zoneName": "Maadi",
+      "zoneNameAr": "المعادي",
+      "organizationId": "o1",
+      "organizationName": "Future School",
+      "organizationNameAr": "مدرسة المستقبل",
+      "organization": {
+        "id": "o1",
+        "name": "Future School",
+        "nameAr": "مدرسة المستقبل",
+        "logo": null,
+        "status": "active"
+      }
+    }
+  ],
+  "pagination": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 }
+}
+```
+
+When the student is not in an organization, `organization` and `organizationId` are `null`. `organizationName`, `organizationNameAr`, `grade`, `classroom`, `zoneId`, `zoneName`, and `zoneNameAr` are `null` as well. `studentCode`, `name`, `parentNum`, `studentImage`, and `walletBalance` stay.
+
+#### GET `/parents`
+
+Each parent item from section 5.2 gains `wallet`, and each child gains `walletBalance`.
+
+`wallet.amount` is the sum of `walletBalance` for the children linked to that parent.
+
+```json
+{
+  "id": "pr1",
+  "name": "Hassan",
+  "phone": "+201222222222",
+  "image": null,
+  "wallet": { "amount": 75.5 },
+  "children": [
+    {
+      "id": "s1",
+      "name": "Ahmed",
+      "studentCode": "STU-0001",
+      "walletBalance": 50,
+      "organizationName": "Future School",
+      "organizationNameAr": "مدرسة المستقبل"
+    }
+  ],
+  "subscription": null
+}
+```
+
+The list query and the subscription object are unchanged. A child who is not in an organization has `organizationName` and `organizationNameAr` set to `null`.
+
+#### GET `/subscribers`
+
+Permission: `plans` with action `view` (`plans:view`). A caller without it receives **403**.
+
+There is no pagination. `data` is:
+
+```json
+{
+  "subscribers": [
+    {
+      "id": "o1",
+      "name": "Green School",
+      "nameAr": "مدرسة الخضراء",
+      "email": "info@greenschool.com",
+      "phone": "+201000000000",
+      "logo": null,
+      "status": "active",
+      "plan": {
+        "id": "pl1",
+        "name": "Basic",
+        "nameAr": "الأساسية",
+        "pricePerStudent": 10.5,
+        "pricePerVehicle": 100,
+        "features": ["Live tracking"],
+        "featuresAr": ["التتبع المباشر"],
+        "freeStudentLimit": 20,
+        "freeVehicleLimit": 1
+      }
+    }
+  ],
+  "organizationsWithoutPlan": [
+    {
+      "id": "o2",
+      "name": "New School",
+      "nameAr": "المدرسة الجديدة",
+      "email": "info@newschool.com",
+      "phone": "+201111111111",
+      "logo": null,
+      "status": "active"
+    }
+  ]
+}
+```
+
+`subscribers` are organizations that have a plan. `organizationsWithoutPlan` are organizations whose plan is still empty.
+
+#### GET `/parent-payments`
+
+Query gains optional `purpose`: `subscription` or `wallet`. The other filters in section 11.5 stay.
+
+Each item gains `purpose` and `student`.
+
+| **purpose** | **parentPlan** | **student** |
+|---|---|---|
+| subscription | The plan object from section 11.5 | null |
+| wallet | null | { "id", "name", "studentCode" } |
+
+`POST /parent-payments/{id}/approve` and `POST /parent-payments/{id}/reject` accept both purposes. Both still require a manual payment in `pending`. Integration payments are not approved here.
+
+Approving a wallet payment credits that student's wallet by `amount`, writes a wallet transaction of type `charge`, and sends the parent a notification with `alertType` `paymentApproved`. Rejecting it does not credit the wallet and does not write that transaction.
+
+Approving a subscription payment still starts the subscription, as in section 11.5.
+
+`paymentApproved` is added to the parent notification types in section 9.8. `referenceId` is the payment id. `studentId` is the child who was credited. `tripId` is `null`.
+
+### 14. Charge a student wallet
+
+#### POST `/wallet/charge` on `/api/parents`
+
+Optional header: `Idempotency-Key` (section 12).
+
+Requires an active parent subscription with `includesFinancial`. The student must be linked to this parent.
+
+```json
+{
+  "studentId": "s1",
+  "amount": 100.25,
+  "paymentMethodId": "pm1",
+  "receipt": {
+    "fileName": "receipt.png",
+    "mimeType": "image/png",
+    "base64": "..."
+  }
+}
+```
+
+| **Rule** | **Result** |
+|---|---|
+| Method type is manual and receipt is missing | **400**. The file must be jpeg, jpg, or png, and at most 5 MB. |
+| Method type is integration and receipt is sent | **400**. Send null or omit receipt. |
+| paymentMethodId is missing, inactive, or unknown | **400** |
+| amount is not greater than 0 | **400** |
+| The student is not linked to this parent | **404** |
+
+**Manual.** Status is `pending`. The wallet is not credited until the super admin approves the payment.
+
+**Integration.** Status is `processing`. The response includes `checkout` for Paymob Unified Checkout. The wallet is credited only when the verified Paymob callback succeeds. A failed callback does not credit the wallet. The callback rules in section 11.5 apply, with `purpose` `wallet` instead of starting a subscription.
+
+Response HTTP 201. `data`:
+
+```json
+{
+  "paymentId": "pay2",
+  "studentId": "s1",
+  "status": "pending",
+  "amount": 100.25,
+  "paymentMethod": { "id": "pm1", "name": "Bank transfer", "type": "manual" },
+  "receipt": "https://cdn.kidsero.com/uploads/receipts/pay2.png"
+}
+```
+
+For an integration method, `receipt` is `null` and `checkout` is included:
+
+```json
+"checkout": {
+  "paymentMethodId": "pm1",
+  "publicKey": "pk_test_example",
+  "integrationId": "5966344",
+  "environment": "test",
+  "clientSecret": "client-secret-from-paymob",
+  "checkoutUrl": "https://eg.checkout.paymob.com/unifiedcheckout/example"
+}
+```
+
+`checkout` is omitted for a manual method.
+
+The same `checkout` object is included on `POST /subscribe` when the chosen method is an integration. It is omitted when that method is manual.
+
+`GET /wallet/transactions` shows the `charge` row only after the manual approval or the successful callback. Creating the pending payment does not add that row.
+
+### 14A. Bracelet pay uses studentCode
+
+This replaces `braceletNfcId` with `studentCode` for bracelet payment.
+
+#### 14A.1 Student record
 
 Remove braceletNfcId from student create and update. studentCode remains server-generated on first create, unique, read-only, never sent in create or update body. walletBalance is unchanged.
 
-#### 12.2 `POST /pay` on `/api/financial`
+#### 14A.2 `POST /pay` on `/api/financial`
 
 Request body uses studentCode instead of braceletNfcId:
 
@@ -2747,4 +3012,493 @@ Client note: The financial app reads studentCode from the bracelet (NDEF text) o
 
 ### Decisions added in v1.5
 
-Organizations do not assign a separate NFC id. When a child needs a payment bracelet, program the tag with the same studentCode already on the student record and used by parents to link the child.
+1. **All students.** The super admin lists every student, including which organization they are in. A student outside every organization has an empty organization.
+2. **Parent wallet total.** The parent list shows the sum of the linked children's wallet balances, and each child shows their own balance.
+3. **Wallet top-up.** `paymentReference` is removed. Manual top-up waits for receipt approval. Integration top-up uses Paymob checkout and is credited by the verified callback.
+4. **One payment queue.** Subscription payments and wallet payments are the same super-admin queue, distinguished by `purpose`.
+5. **Schools and plans.** `GET /subscribers` returns organizations that have a plan and organizations that do not.
+6. **Idempotency.** `POST /api/financial/pay` requires `Idempotency-Key`. Wallet charge and both payout creates accept it. The key lasts 24 hours for that signed-in user.
+7. **Bracelet.** Organizations do not assign a separate NFC id. When a child needs a payment bracelet, program the tag with the same studentCode already on the student record and used by parents to link the child.
+
+## KIDSERO API CONTRACT (v1.6)
+
+Version 1.6 adds spreadsheet import for dashboard data entry, an alternative parent phone, a daily purchase limit, and a note on a generated invoice.
+
+Trips are not imported. A trip is created only from the trip screen.
+
+### 15. Import rows
+
+The dashboard turns an Excel sheet into JSON and sends that JSON. The file itself is not uploaded. The screen must check the column names before sending. The column names below are the only names the backend accepts. The screen shows these names in the import instructions.
+
+`POST /{resource}/import` on the panel that already creates that resource.
+
+```json
+{
+  "rows": [
+    { "name": "Ahmed", "grade": "G5", "classroom": "A", "zoneId": "z1", "parentNum": "+201222222222" }
+  ]
+}
+```
+
+| **Rule** | **Result** |
+|---|---|
+| rows is missing or empty | **400** |
+| More than 500 rows | **400** |
+| A required column is missing or blank | That row fails. Other rows are still processed. |
+| A value is invalid or a referenced id does not belong to this account | That row fails. |
+| The row is valid | The record is created with the same rules as the normal create endpoint. |
+
+There is no column for an image or a file. Those stay empty and can be added later by editing the record. `studentCode` is not a column. The server generates it for each created student. Import does not move a student who already exists, and it does not accept or reject a transfer.
+
+Response `data`:
+
+```json
+{
+  "created": 2,
+  "failed": [
+    {
+      "row": 3,
+      "errors": [{ "field": "zoneId", "message": "Zone not found" }]
+    }
+  ]
+}
+```
+
+`row` is the position in `rows`, starting at 1.
+
+#### Organization columns (`/api/organization`)
+
+| **Import** | **Required columns** | **Optional columns** |
+|---|---|---|
+| POST /students/import | name, grade, classroom, zoneId, parentNum |  |
+| POST /drivers/import | name, phone, password, nationalId, licenseExpiryDate |  |
+| POST /coordinators/import | name, phone, password, nationalId |  |
+| POST /vehicles/import | busNum, plateNum, maxSeats, licenseExpiryDate, vehicleTypeId |  |
+| POST /pickup-points/import | pickupPointName, address, lat, lng, zoneId | pickupPointNameAr, addressAr |
+| POST /admins/import | name, email, password, roleId |  |
+
+Dates use `YYYY-MM-DD`. `lat` and `lng` are numbers.
+
+#### Super-admin columns (`/api/superadmin`)
+
+| **Import** | **Required columns** | **Optional columns** |
+|---|---|---|
+| POST /country/import | name, nameAr |  |
+| POST /city/import | name, nameAr, countryId |  |
+| POST /organization/type/import | name, nameAr |  |
+| POST /vehicle/type/import | name, nameAr, capacity, status |  |
+| POST /organization/import | name, nameAr, email, phone, address, addressAr, password, cityId, countryId, orgTypeId, planId, orgCollectCash, status | cuttingDate, dueDuration, collectDate |
+| POST /admin/import | name, email, password, roleId |  |
+
+`status` is `active` or `inActive`. `orgCollectCash` is `true` or `false`.
+
+#### Not available as import
+
+Trips, routes, zones, roles, plans, parent plans, payment methods, financial departments, categories, and products. Those screens stay manual.
+
+### 16. Parent alternative phone
+
+`POST /signup` gains an optional `alternativePhone`.
+
+```json
+{
+  "name": "Hassan",
+  "phone": "+201222222222",
+  "alternativePhone": "+201233333333",
+  "password": "123456",
+  "studentCodes": ["STU-0001"]
+}
+```
+
+`phone` is still the only login. `POST /login` accepts `phone` and `password` only. `alternativePhone` is not accepted there, and it is not looked up.
+
+`alternativePhone` is optional. Omit it or send `null` when there is none. It does not have to be unique. It cannot be the same value as `phone` (**400**).
+
+`GET /profile` and `PUT /profile` include `alternativePhone`. The parent can change it later. Changing it does not change the login phone. The login phone remains the `phone` field.
+
+### 17. Daily purchase limit
+
+A parent can set how much one child may spend per day. This needs an active subscription with `includesFinancial`, and the child must be linked to that parent.
+
+#### PUT `/purchase-limits`
+
+`{ "studentId": "s1", "dailyLimit": 50 }`
+
+`dailyLimit` is a number greater than 0, or `null` to remove the limit. The response is the object below.
+
+#### GET `/purchase-limits`
+
+Query: `studentId`, required.
+
+```json
+{
+  "studentId": "s1",
+  "dailyLimit": 50,
+  "spentToday": 20,
+  "remaining": 30
+}
+```
+
+`spentToday` is the sum of successful bracelet purchases for that student on the current calendar day in `Africa/Cairo`. `remaining` is `dailyLimit - spentToday`. When `dailyLimit` is `null`, there is no cap, `spentToday` is still returned, and `remaining` is `null`.
+
+`POST /pay` rejects the whole sale with **400** and message `Daily limit exceeded` when `dailyLimit` is set and `spentToday` plus the sale total is greater than `dailyLimit`. The body includes:
+
+```json
+{
+  "message": "Daily limit exceeded",
+  "errors": [{ "field": "items", "message": "Daily limit exceeded" }],
+  "data": { "dailyLimit": 50, "spentToday": 40, "remaining": 10 }
+}
+```
+
+The sale is not charged and the department balance does not increase. A rejected purchase is still stored, with status rejected and rejectReason Daily limit exceeded, so it appears in the parent purchase history. The same stored rejection applies when the reason is Purchase blocked or Insufficient balance. The next calendar day in Africa/Cairo starts a new spentToday at 0. The limit itself stays until the parent changes it.
+
+### 18. Invoice note
+
+`POST /organization/generate-invoice/{orgId}` still takes `startDate` and `endDate` as query params. It now also accepts a JSON body:
+
+`{ "note": "Paid in two transfers." }`
+
+`note` is optional. Omit it or send `null` for no note. The maximum length is 1000 characters.
+
+The invoice object in section 1.10, and the organization `GET /invoice` response, include `note` as a string or `null`. The organization cannot edit it.
+
+### Decisions added in v1.6
+
+1. **Import.** Dashboard create-tables accept JSON rows using the column names in section 15. The Excel file stays on the screen. Trips are not imported.
+2. **Alternative phone.** It is optional, it is for contact only, and login stays on the main phone.
+3. **Daily limit.** A parent can cap one child’s spending per Cairo calendar day. A sale that would pass the cap is refused in full.
+4. **Invoice note.** The super admin can store a note when generating an invoice. The school can read it.
+
+## KIDSERO API CONTRACT (v1.7)
+
+Version 1.7 adds Aboneh, a private bus subscription. It is a different organization type from a school. A student may belong to one school and, at the same time, have an active Aboneh subscription. That is the only change to the one-school rule. A student still cannot belong to two schools.
+
+The organization type with `code` `aboneh` is built in. It cannot be renamed or deleted.
+
+Independent Aboneh driver signup is not in this version. It will be specified later. This version does define how that driver is treated once the account exists: the driver is not an organization, and an Aboneh organization is the manager of its own drivers only.
+
+### 19. Super admin: Aboneh organizations
+
+Base path: `/api/superadmin`
+
+#### CRUD `/aboneh`
+
+Creating an Aboneh organization uses the same identity fields as a school. It does not take a plan, and it does not take `cuttingDate`, `dueDuration`, `collectDate`, or `orgCollectCash`.
+
+The income model is chosen at create and can be changed with PUT.
+
+| **billingModel** | **Required fields** | **Meaning** |
+|---|---|---|
+| fixed | fixedPeriod (monthly or annual), fixedAmount (number greater than 0) | The Aboneh organization pays that amount every month or every year. |
+| percentage | percentage (number greater than 0 and at most 100) | Kidsero takes this percent of every accepted student payment for this Aboneh. |
+
+`fixedPeriod` and `fixedAmount` are `null` when the model is `percentage`. `percentage` is `null` when the model is `fixed`. Sending the fields of the other model returns **400**. Sending `planId` returns **400**.
+
+```json
+{
+  "name": "City Ride",
+  "nameAr": "سيتي رايد",
+  "email": "city@aboneh.com",
+  "phone": "+201000000010",
+  "address": "12 Street",
+  "addressAr": "12 شارع",
+  "password": "123456",
+  "cityId": "c1",
+  "countryId": "ctr1",
+  "status": "active",
+  "billingModel": "percentage",
+  "percentage": 10,
+  "logo": null
+}
+```
+
+Response adds `id`, `orgTypeCode` = `aboneh`, and `logo` as a URL or `null`. `planId` is `null`. Password is never returned.
+
+| **Method** | **Path** | **Behavior** |
+|---|---|---|
+| GET | /aboneh | Paginated. Query: page, limit, search, status, billingModel |
+| GET | /aboneh/{id} | One Aboneh organization. **404** if the id is a school. |
+| POST | /aboneh | Create. HTTP 201 |
+| PUT | /aboneh/{id} | Update. password is optional. Billing fields follow the table above. |
+| DELETE | /aboneh/{id} | **409** if it still has drivers, vehicles, or an accepted student subscription. |
+
+`GET /organization` does not include Aboneh organizations. Schools stay on `/organization`. `GET /plan/select` is not used on the Aboneh screen.
+
+On an accepted student subscription, the student payment amount is the trip `price`. When `billingModel` is `percentage`, the platform fee is `price * percentage / 100`. When it is `fixed`, the fee does not change per student. The fixed amount and period are the fields on the organization.
+
+### 20. Aboneh organization dashboard
+
+Base path: `/api/organization`, only when the logged-in organization has `orgTypeCode` `aboneh`. A school token that calls an Aboneh-only path receives **403**. An Aboneh token that calls a forbidden school path receives **403**.
+
+These are the same as a school, with no new fields: login, profile, admins, roles, role permissions, drivers, coordinators, vehicles, vehicle types list, zones, pickup points, and routes.
+
+#### Students
+
+The Aboneh dashboard cannot create, import, edit, or delete students, and it cannot send a school transfer.
+
+| **Method** | **Path** | **Result** |
+|---|---|---|
+| GET | /students | Students with an accepted subscription to this Aboneh. Same list filters as a school. |
+| GET | /students/{id} | One of those students. |
+| POST, PUT, DELETE | /students and /students/import and /students/add-existing | **403** |
+| GET, DELETE | /student-transfers | **403** |
+
+#### Trips
+
+Trip create and update are the same as a school, with two differences:
+
+- `coordinatorId` is optional. Send `null` when this trip has no coordinator.
+- `price` is required. It is a number greater than 0. It is the student payment used for the percentage fee.
+
+`coordinatorId` stays required for a school trip. A school trip does not take `price`.
+
+#### Subscription requests
+
+A parent request to join one of this Aboneh's trips arrives here. The drivers do not accept or reject it. Only the organization does.
+
+#### GET `/subscription-requests`
+
+Query: `page`, `limit`, `status` (`pending`, `accepted`, `rejected`).
+
+```json
+{
+  "id": "sr1",
+  "status": "pending",
+  "student": { "id": "s1", "name": "Ahmed", "studentCode": "STU-0001" },
+  "parent": { "id": "pr1", "name": "Hassan", "phone": "+201222222222" },
+  "trip": {
+    "id": "t1",
+    "rideName": "Morning Route 1",
+    "rideNameAr": "رحلة الصباح 1",
+    "price": 500
+  },
+  "driver": { "id": "d1", "name": "Omar" },
+  "vehicle": { "id": "v1", "busNum": "12", "maxSeats": 14, "availableSeats": 3 },
+  "createdAt": "2026-12-14T09:00:00Z",
+  "decidedAt": null,
+  "rejectReason": null
+}
+```
+
+#### POST `/subscription-requests/{id}/accept`
+
+No body. Status becomes `accepted`. The student is added to that trip and appears in `GET /students`. `availableSeats` decreases by 1. **409** if the trip has no seats left or the request is not `pending`.
+
+If this organization uses `percentage`, the platform fee for this payment is recorded as `price * percentage / 100`.
+
+#### POST `/subscription-requests/{id}/reject`
+
+`{ "reason": "This route is full" }`
+
+`reason` is required. Status becomes `rejected`. The student is not added.
+
+#### Driver wallets
+
+The organization holds the money. A driver does not move money. The organization adds that driver's revenue to the driver's wallet.
+
+#### GET `/drivers/{id}/wallet`
+
+`{ "driverId": "d1", "balance": 0 }`
+
+The driver must belong to this Aboneh. **404** otherwise.
+
+#### POST `/drivers/{id}/wallet`
+
+`{ "amount": 200, "note": "Week revenue" }`
+
+`amount` is greater than 0. The balance increases by that amount. Response is the wallet object plus `note` and `createdAt`. This is not a payout to Kidsero. Kidsero's share stays the fixed fee or the percentage fee in section 19.
+
+### 21. Parent: choose an Aboneh trip
+
+#### GET `/aboneh` on `/api/parents`
+
+Drivers who have at least one trip. A driver with no trip is not returned, and that Aboneh does not appear.
+
+`availableSeats` is `maxSeats` minus the accepted subscriptions on that trip.
+
+```json
+{
+  "driver": {
+    "id": "d1",
+    "name": "Omar",
+    "phone": "+201000000099",
+    "image": null,
+    "kind": "organization"
+  },
+  "organization": { "id": "ab1", "name": "City Ride", "nameAr": "سيتي رايد" },
+  "vehicle": {
+    "id": "v1",
+    "busNum": "12",
+    "plateNum": "ABC123",
+    "maxSeats": 14,
+    "availableSeats": 3
+  },
+  "trips": [
+    {
+      "id": "t1",
+      "rideName": "Morning Route 1",
+      "rideNameAr": "رحلة الصباح 1",
+      "rideType": "morning",
+      "startTime": "07:00",
+      "routeName": "Route 1",
+      "routeNameAr": "الخط 1",
+      "price": 500,
+      "availableSeats": 3
+    }
+  ]
+}
+```
+
+`kind` is `organization` or `independent`. For `independent`, `organization` is `null`.
+
+#### POST `/aboneh-subscriptions`
+
+`{ "studentId": "s1", "tripId": "t1" }`
+
+The student must be linked to this parent. The trip must be one returned by `GET /aboneh`.
+
+The request is sent to the Aboneh organization that owns the driver. It is not sent to the driver. For an independent driver, the request is sent to that driver, because there is no organization manager.
+
+Response is the subscription request object with `status` `pending`. HTTP 201.
+
+**409** if this student already has a `pending` or `accepted` subscription for this trip. **409** if `availableSeats` is 0.
+
+#### GET `/aboneh-subscriptions`
+
+Subscriptions for this parent's children. Query: `studentId`, `status`.
+
+### 22. Parent: offer a ride
+
+This is a request the parent writes. It goes to every Aboneh organization and every independent Aboneh driver. It is not a request to join an existing trip.
+
+#### POST `/ride-offers`
+
+```json
+{
+  "studentId": "s1",
+  "pickup": { "address": "12 Street, Nasr City", "lat": 30.0561, "lng": 31.3301 },
+  "destination": { "address": "Future School", "lat": 30.07, "lng": 31.34 },
+  "suggestedPrice": 80,
+  "date": "2026-12-20",
+  "time": "07:15"
+}
+```
+
+| **Key** | **Type** | **Required** |
+|---|---|---|
+| studentId | string | yes, a linked child |
+| pickup.address | string | yes |
+| pickup.lat, pickup.lng | number | yes |
+| destination.address | string | yes |
+| destination.lat, destination.lng | number | yes |
+| suggestedPrice | number greater than 0 | yes |
+| date | date | yes |
+| time | HH:mm | yes |
+
+Response HTTP 201 with `status` `open` and `id`.
+
+#### Replies
+
+An Aboneh organization replies with `POST /ride-offers/{id}/replies` on `/api/organization`.
+
+`{ "price": 90, "driverId": "d1", "vehicleId": "v1", "note": "Door to school" }`
+
+`price` is greater than 0. `driverId` and `vehicleId` must belong to this Aboneh. `note` is optional.
+
+An independent driver replies on `/api/aboneh-drivers` with the same path. `driverId` is omitted. `vehicleId` must belong to that driver.
+
+One organization, and one independent driver, may reply once. A second reply returns **409**. A reply to a closed offer returns **409**.
+
+#### GET `/ride-offers/{id}` on `/api/parents`
+
+Returns the offer plus `replies`:
+
+```json
+{
+  "id": "ro1",
+  "status": "open",
+  "suggestedPrice": 80,
+  "replies": [
+    {
+      "id": "rp1",
+      "price": 90,
+      "note": "Door to school",
+      "from": "organization",
+      "organization": { "id": "ab1", "name": "City Ride", "nameAr": "سيتي رايد" },
+      "driver": { "id": "d1", "name": "Omar" },
+      "vehicle": { "id": "v1", "busNum": "12", "maxSeats": 14 }
+    }
+  ]
+}
+```
+
+For an independent reply, `from` is `independent`, `organization` is `null`, and `driver` is that driver.
+
+#### POST `/ride-offers/{id}/replies/{replyId}/accept`
+
+The parent accepts one reply. The offer status becomes `accepted`. Every other reply is `declined`. The accepted reply creates an accepted Aboneh subscription for that student, driver, and vehicle at the reply `price`.
+
+#### POST `/ride-offers/{id}/replies/{replyId}/reject`
+
+No body. That reply becomes `rejected`. The offer stays `open` until the parent accepts one reply or the offer date has passed.
+
+### 23. School trip while the child is on Aboneh
+
+A school may add a student who also has an accepted Aboneh subscription. The school request does not remove the Aboneh by itself.
+
+Those students are saved on the trip as `pendingParent`. They do not count as seated until the parent accepts. The parent receives a notification `schoolBusRequest`.
+
+#### GET `/school-bus-requests` on `/api/parents`
+
+```json
+{
+  "id": "sb1",
+  "status": "pending",
+  "student": { "id": "s1", "name": "Ahmed" },
+  "organization": { "id": "o1", "name": "Future School", "nameAr": "مدرسة المستقبل" },
+  "trip": { "id": "t9", "rideName": "Morning Route 1", "rideNameAr": "رحلة الصباح 1", "date": "2026-12-20" }
+}
+```
+
+The school name is included for the parent. The school never receives the Aboneh name.
+
+#### POST `/school-bus-requests/{id}/accept`
+
+The student becomes a normal student on that school trip. The accepted Aboneh subscription for that student is canceled. The Aboneh seat is freed.
+
+#### POST `/school-bus-requests/{id}/reject`
+
+The student is removed from the school trip. The Aboneh subscription stays.
+
+The school sees only this reason, including on the trip and on any notification to the school:
+
+`{ "studentId": "s1", "status": "removed", "reason": "The parent removed the student" }`
+
+No school response, list, or notification may contain a field that this student has an Aboneh subscription. The Aboneh organization is not told about this school request.
+
+If the student has no accepted Aboneh subscription, adding the student to a school trip does not create this request.
+
+### 24. Independent Aboneh driver
+
+Base path reserved: `/api/aboneh-drivers`
+
+This person is not an organization and is not a driver row inside an Aboneh organization. The Aboneh manager does not see this driver, does not assign this driver's trips, and does not add revenue to this driver's wallet.
+
+Signup is not specified in this version.
+
+What is specified:
+
+- The driver appears in `GET /api/parents/aboneh` only when the driver has a trip, with the same vehicle, capacity, available seats, and trip fields.
+- A parent choosing that trip sends the subscription request to this driver, not to an organization.
+- Ride offers in section 22 are delivered to this driver, and the driver replies as specified there.
+
+### Decisions added in v1.7
+
+1. **Aboneh is not a school.** No plan, no cutting date, no due duration, no collect date. Income is either a fixed monthly or annual amount, or a percentage of each accepted student payment.
+2. **Aboneh dashboard.** Same staff, drivers, coordinators, vehicles, zones, pickup points, and routes. No student create and no school transfer. The trip coordinator is optional. The trip has a price.
+3. **Subscriptions.** The parent requests a trip. The Aboneh organization accepts or rejects. Drivers of that organization do not decide. The organization adds driver revenue to the driver wallet.
+4. **Listing.** A driver with no trip is hidden. The list shows the vehicle, its seat count, the seats still open, and the trips.
+5. **Ride offer.** The parent sends a student, pickup, destination, suggested price, date, and time. Organizations and independent drivers reply. The parent accepts or rejects a reply.
+6. **Two places at once.** A student may be in one school and on one Aboneh. If the school then puts that student on a trip, the parent decides. Accept moves the student onto the school trip and cancels the Aboneh. Reject removes the student from the school trip. The school only sees that the parent removed the student.
+7. **Independent driver.** Not an organization. Signup is later. Listing, subscription requests, and ride-offer replies are in this version.

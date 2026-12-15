@@ -236,7 +236,7 @@ export const parentPaymentsService = {
           { panel: "superadmin", id: adminId },
           walletTxId
         );
-        await createPaymentNotification(tx, { parentId: p.parentId, paymentId: p.id, alertType: "paymentApproved" });
+        await createPaymentNotification(tx, { parentId: p.parentId, paymentId: p.id, studentId: p.studentId, alertType: "paymentApproved" });
       }
     });
     kickPushDispatch();
@@ -269,7 +269,12 @@ export const parentPaymentsService = {
         decidedByAdminId: adminId,
       });
       if (res.count !== 1) throw new ConflictError("Only a pending manual payment can be rejected");
-      await createPaymentNotification(tx, { parentId: p.parentId, paymentId: p.id, alertType: "paymentRejected" });
+      await createPaymentNotification(tx, {
+        parentId: p.parentId,
+        paymentId: p.id,
+        studentId: p.purpose === "wallet" ? p.studentId : null,
+        alertType: "paymentRejected",
+      });
     });
     kickPushDispatch();
     const saved = await parentPaymentsRepository.findForAdmin(id);

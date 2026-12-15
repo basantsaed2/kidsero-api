@@ -6,14 +6,14 @@ import {
 import { fileStorage, replaceFileOnUpdate } from "../../core/utils/file-storage";
 import { buildPaginatedResult, parsePagination } from "../../core/utils/pagination";
 import { vehiclesRepository } from "./vehicles.repository";
-import { CreateVehicleInput, UpdateVehicleInput } from "./vehicles.schema";
+import { CreateVehicleInput, ImportVehicleInput, UpdateVehicleInput } from "./vehicles.schema";
 
 function formatVehicle(vehicle: {
   id: string;
   busNum: string;
   plateNum: string;
   maxSeats: number;
-  licenseImage: string;
+  licenseImage: string | null;
   licenseExpiryDate: string;
   vehicleTypeId: string;
   busImage: string | null;
@@ -57,7 +57,9 @@ export const vehiclesService = {
     return formatVehicle(vehicle);
   },
 
-  async create(organizationId: string, input: CreateVehicleInput) {
+  /** licenseImage is required by the create endpoint's schema; only an import omits it. */
+  async create(organizationId: string, row: CreateVehicleInput | ImportVehicleInput) {
+    const input: ImportVehicleInput & Partial<CreateVehicleInput> = row;
     const activeType = await vehiclesRepository.findActiveVehicleType(input.vehicleTypeId);
     if (!activeType) {
       throw new BadRequestError("Validation failed", [
@@ -77,7 +79,9 @@ export const vehiclesService = {
       ]);
     }
 
-    const licenseImagePath = await fileStorage.save("vehicles", input.licenseImage, "licenseImage");
+    const licenseImagePath = input.licenseImage
+      ? await fileStorage.save("vehicles", input.licenseImage, "licenseImage")
+      : null;
     let busImagePath: string | null = null;
     try {
       if (input.busImage) {
@@ -96,7 +100,7 @@ export const vehiclesService = {
 
       return formatVehicle(created);
     } catch (err) {
-      await fileStorage.delete(licenseImagePath);
+      if (licenseImagePath) await fileStorage.delete(licenseImagePath);
       if (busImagePath) await fileStorage.delete(busImagePath);
       throw err;
     }
@@ -166,7 +170,7 @@ export const vehiclesService = {
     }
 
     await vehiclesRepository.delete(organizationId, id);
-    await fileStorage.delete(existing.licenseImage);
+    if (existing.licenseImage) await fileStorage.delete(existing.licenseImage);
     if (existing.busImage) await fileStorage.delete(existing.busImage);
     return {};
   },

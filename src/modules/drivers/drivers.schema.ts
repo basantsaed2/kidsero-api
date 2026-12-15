@@ -50,6 +50,7 @@ export const updateCoordinatorSchema = z.object({
 });
 
 export type CreateDriverInput = z.infer<typeof createDriverSchema>;
+export type ImportDriverInput = Omit<CreateDriverInput, "licenseImage" | "driverImage" | "nationalIdImage">;
 export type UpdateDriverInput = z.infer<typeof updateDriverSchema>;
 export type CreateCoordinatorInput = z.infer<typeof createCoordinatorSchema>;
 export type UpdateCoordinatorInput = z.infer<typeof updateCoordinatorSchema>;

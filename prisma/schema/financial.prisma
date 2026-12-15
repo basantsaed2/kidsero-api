@@ -110,6 +110,8 @@ model ProductVariation {
 }
 
 /// A bracelet payment (contract v1.3 §8.5). total = Σ purchase_items.lineTotal.
+/// A rejected purchase (v1.6 §17) is history only: no ledger rows, no money moved,
+/// so every money total must filter status = accepted.
 model Purchase {
   id           String              @id @default(uuid())
   departmentId String              @map("department_id")
@@ -117,6 +119,8 @@ model Purchase {
   studentId    String              @map("student_id")
   student      Student             @relation(fields: [studentId], references: [id], onDelete: Restrict)
   total        Decimal             @db.Decimal(12, 2)
+  status       PurchaseStatus      @default(accepted)
+  rejectReason String?             @map("reject_reason") @db.VarChar(100)
   createdAt    DateTime            @default(now()) @map("created_at")
   items        PurchaseItem[]
   walletTx     WalletTransaction?

@@ -254,6 +254,8 @@ describe("Parent plan payments (contract v1.4 §11.5)", () => {
       assert.equal(approvedWallet.purpose, "wallet");
       assert.equal(String(db.students.get("st-1")!.walletBalance), "15");
       assert.equal(db.walletTransactions.length, 1);
+      // v1.5 §13: the notification of a wallet payment names the child.
+      assert.equal([...db.notifications.values()].find((n) => n.referenceId === "w1")?.studentId, "st-1");
     });
 
     it("approve: 409 when the parent already has an active subscription; the payment stays pending", async () => {

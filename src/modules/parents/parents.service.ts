@@ -20,6 +20,7 @@ import {
   deviceFromAuthInput,
   ParentSignupInput,
   RegisterDeviceInput,
+  SAME_ALTERNATIVE_PHONE_MESSAGE,
   UpdateParentProfileInput,
 } from "./parents.schema";
 
@@ -47,11 +48,12 @@ async function resolveStudentCodes(codes: string[]): Promise<string[]> {
   return unique.map((c) => byCode.get(c)!);
 }
 
-function formatProfile(parent: { id: string; name: string; phone: string; image: string | null }) {
+function formatProfile(parent: { id: string; name: string; phone: string; alternativePhone: string | null; image: string | null }) {
   return {
     id: parent.id,
     name: parent.name,
     phone: parent.phone,
+    alternativePhone: parent.alternativePhone ?? null,
     image: fileStorage.getPublicUrl(parent.image),
   };
 }
@@ -124,6 +126,7 @@ export const parentsService = {
       const parent = await parentsRepository.createWithChildren({
         name: input.name,
         phone: input.phone,
+        alternativePhone: input.alternativePhone ?? null,
         password,
         studentIds,
         device: deviceFromAuthInput(input),
@@ -161,12 +164,25 @@ export const parentsService = {
       if (taken && taken.id !== parentId) throw phoneTakenError();
     }
 
+    // v1.6 §16: compared after the change, so editing either phone is checked.
+    const nextAlternative = input.alternativePhone === undefined ? existing.alternativePhone : input.alternativePhone;
+    if (
+      (input.phone !== undefined || input.alternativePhone !== undefined) &&
+      nextAlternative &&
+      nextAlternative === (input.phone ?? existing.phone)
+    ) {
+      throw new BadRequestError("Validation failed", [
+        { field: "alternativePhone", message: SAME_ALTERNATIVE_PHONE_MESSAGE },
+      ]);
+    }
+
     // Section 0.6: omit/null keeps the photo; a FileUpload replaces it (old file deleted).
     const nextImage = await replaceFileOnUpdate("parents", input.image, existing.image, "image");
 
     const data: Parameters<typeof parentsRepository.update>[1] = {};
     if (input.name !== undefined) data.name = input.name;
     if (input.phone !== undefined) data.phone = input.phone;
+    if (input.alternativePhone !== undefined) data.alternativePhone = input.alternativePhone;
     if (input.password !== undefined) data.password = await bcrypt.hash(input.password, 10);
     if (input.image !== undefined && input.image !== null) data.image = nextImage;
 

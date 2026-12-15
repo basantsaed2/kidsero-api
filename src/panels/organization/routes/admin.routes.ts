@@ -7,10 +7,13 @@ import {
   updateAdminSchema,
 } from "../../../modules/admins/admins.schema";
 import { organizationAdminController } from "../controllers/admin.controller";
+import { organizationImportController } from "../controllers/import.controller";
+import { importBodySchema } from "../../../modules/imports/imports.schema";
 
 const router = Router();
 
 router.get("/", can("admins", "view"), validate({ query: adminListQuerySchema }), organizationAdminController.list);
+router.post("/import", can("admins", "create"), validate({ body: importBodySchema }), organizationImportController("admins"));
 router.get("/:id", can("admins", "view"), organizationAdminController.getById);
 router.post("/", can("admins", "create"), validate({ body: createAdminSchema }), organizationAdminController.create);
 router.put("/:id", can("admins", "update"), validate({ body: updateAdminSchema }), organizationAdminController.update);

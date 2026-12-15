@@ -19,7 +19,8 @@ export const superadminInvoiceController = {
     try {
       const data = await invoicesService.generateForOrg(
         req.params.orgId as string,
-        (req.validatedQuery ?? req.query) as { startDate: string; endDate: string }
+        (req.validatedQuery ?? req.query) as { startDate: string; endDate: string },
+        (req.body as { note: string | null }).note
       );
       sendCreated(res, data);
     } catch (err) {

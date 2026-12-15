@@ -14,6 +14,8 @@ model Invoice {
   freeVehicleLimit Int          @map("free_vehicle_limit")
   cash             Decimal      @db.Decimal(10, 2)
   remainingCash    Decimal      @map("remaining_cash") @db.Decimal(10, 2)
+  /// Contract v1.6 §18: written by the super admin, read by the organization.
+  note             String?      @db.VarChar(1000)
   createdAt        DateTime     @default(now()) @map("created_at")
   updatedAt        DateTime     @updatedAt @map("updated_at")
 

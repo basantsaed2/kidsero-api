@@ -3,6 +3,7 @@ import { sendCreated, sendSuccess } from "../../../core/utils/response";
 import { parentCatalogService } from "../../../modules/catalog/parent-catalog.service";
 import { ParentProductsQuery } from "../../../modules/catalog/parent-catalog.schema";
 import { purchaseBlocksService } from "../../../modules/purchase-blocks/purchase-blocks.service";
+import { purchaseLimitsService } from "../../../modules/purchase-limits/purchase-limits.service";
 import { ParentPurchasesQuery } from "../../../modules/purchases/purchases.schema";
 import { purchasesService } from "../../../modules/purchases/purchases.service";
 import { WalletTransactionsQuery } from "../../../modules/wallets/wallets.schema";
@@ -15,7 +16,6 @@ const q = <T>(req: { validatedQuery?: Record<string, unknown> }) => (req.validat
 
 /** Parent app, financial features (contract v1.3 §9.2 – §9.5). Every route needs requireProPlan("financial"). */
 export const parentFinanceController = {
-  // §9.2
   getWallet: handler(async (req, res) => {
     sendSuccess(res, await walletsService.get(getParentId(req), q<{ studentId: string }>(req).studentId));
   }),
@@ -26,7 +26,6 @@ export const parentFinanceController = {
     sendSuccess(res, await walletsService.listTransactions(getParentId(req), q<WalletTransactionsQuery>(req)));
   }),
 
-  // §9.3
   departments: handler(async (req, res) => {
     sendSuccess(res, await parentCatalogService.listDepartments(getParentId(req)));
   }),
@@ -37,7 +36,6 @@ export const parentFinanceController = {
     sendSuccess(res, await parentCatalogService.listCategories(getParentId(req), req.params.id as string));
   }),
 
-  // §9.4
   createBlock: handler(async (req, res) => {
     sendCreated(res, await purchaseBlocksService.create(getParentId(req), req.body));
   }),
@@ -48,7 +46,13 @@ export const parentFinanceController = {
     sendSuccess(res, await purchaseBlocksService.remove(getParentId(req), req.params.id as string));
   }),
 
-  // §9.5
+  getPurchaseLimit: handler(async (req, res) => {
+    sendSuccess(res, await purchaseLimitsService.get(getParentId(req), q<{ studentId: string }>(req).studentId));
+  }),
+  setPurchaseLimit: handler(async (req, res) => {
+    sendSuccess(res, await purchaseLimitsService.set(getParentId(req), req.body));
+  }),
+
   purchases: handler(async (req, res) => {
     const query = q<ParentPurchasesQuery>(req);
     if (!(await parentsRepository.isLinked(getParentId(req), query.studentId))) throw new NotFoundError("Student not found");

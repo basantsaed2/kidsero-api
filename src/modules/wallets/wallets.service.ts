@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Payment, Prisma } from "@prisma/client";
+import { Payment, PaymentMethodType, PaymentStatus, Prisma } from "@prisma/client";
 import { BadRequestError, NotFoundError } from "../../core/errors/app-error";
 import { IdempotencyHandle, runIdempotent } from "../../core/middlewares/idempotency.middleware";
 import { createdAtRange } from "../../core/utils/date-range";
@@ -13,12 +13,23 @@ import { parentPaymentsRepository } from "../parent-payments/parent-payments.rep
 import { parentsRepository } from "../parents/parents.repository";
 import { paymentMethodsRepository } from "../payment-methods/payment-methods.repository";
 import { gatewayCredentials } from "../payment-methods/payment-methods.service";
-import { startGatewayPayment } from "../payments/gateway";
+import { GatewayCheckout, startGatewayPayment } from "../payments/gateway";
 import { walletsRepository } from "./wallets.repository";
 import { WalletChargeInput, WalletTransactionsQuery } from "./wallets.schema";
 
 async function assertLinked(parentId: string, studentId: string) {
   if (!(await parentsRepository.isLinked(parentId, studentId))) throw new NotFoundError("Student not found");
+}
+
+/** POST /wallet/charge response . checkout: integration methods only. */
+export interface WalletChargeResponse {
+  paymentId: string;
+  studentId: string;
+  status: PaymentStatus;
+  amount: number;
+  paymentMethod: { id: string; name: string; type: PaymentMethodType };
+  receipt: string | null;
+  checkout?: GatewayCheckout;
 }
 
 const methodError = () =>
@@ -72,8 +83,13 @@ export const walletsService = {
    * POST /wallet/charge: initiates a wallet charge using a payment method
    * (manual with receipt → pending for superadmin approval, or integration →
    * processing with Paymob checkout; callback credits the wallet).
+   *
+   * Idempotency-Key: the stored response is exactly the first
+   * response. Manual: stored with the payment, in one transaction. Integration:
+   * stored only after the gateway accepted the intention, so a gateway failure
+   * (502) leaves the key unused and the parent can retry with it.
    */
-  async charge(parentId: string, input: WalletChargeInput, idempotency?: IdempotencyHandle) {
+  async charge(parentId: string, input: WalletChargeInput, idempotency?: IdempotencyHandle): Promise<WalletChargeResponse> {
     await assertLinked(parentId, input.studentId);
 
     const method = await paymentMethodsRepository.findById(input.paymentMethodId);
@@ -102,40 +118,43 @@ export const walletsService = {
     const creds = method.type === "integration" ? gatewayCredentials(method) : null;
     const receiptPath = method.type === "manual" && input.receipt ? await fileStorage.save("receipts", input.receipt, "receipt") : null;
 
-    let payment: Payment;
-    try {
-      payment = await prisma.$transaction((tx) =>
-        runIdempotent(tx, idempotency, 201, async () =>
-          parentPaymentsRepository.create(tx, {
-            parentId,
-            purpose: "wallet",
-            parentPlanId: null,
-            studentId: input.studentId,
-            amount,
-            currency: "EGP",
-            status: method.type === "manual" ? "pending" : "processing",
-            paymentMethodId: method.id,
-            receipt: receiptPath,
-          })
-        )
-      );
-    } catch (err) {
-      if (receiptPath) await fileStorage.delete(receiptPath);
-      throw err;
-    }
-
-    const baseResponse = {
+    const createPayment = (tx: Prisma.TransactionClient) =>
+      parentPaymentsRepository.create(tx, {
+        parentId,
+        purpose: "wallet",
+        parentPlanId: null,
+        studentId: input.studentId,
+        amount,
+        currency: "EGP",
+        status: method.type === "manual" ? "pending" : "processing",
+        paymentMethodId: method.id,
+        receipt: receiptPath,
+      });
+    const toResponse = (payment: Payment): WalletChargeResponse => ({
       paymentId: payment.id,
       studentId: input.studentId,
       status: payment.status,
       amount: moneyToNumber(payment.amount),
       paymentMethod: { id: method.id, name: method.name, type: method.type },
       receipt: method.type === "manual" ? fileStorage.getPublicUrl(payment.receipt) : null,
-    };
+    });
 
-    if (!creds) return baseResponse;
+    if (!creds) {
+      try {
+        return await prisma.$transaction((tx) =>
+          runIdempotent(tx, idempotency, 201, async () => toResponse(await createPayment(tx)))
+        );
+      } catch (err) {
+        if (receiptPath) await fileStorage.delete(receiptPath);
+        throw err;
+      }
+    }
+
+    const payment = await prisma.$transaction((tx) => createPayment(tx));
     const checkout = await startGatewayPayment(creds, payment, parent, "Kidsero wallet charge");
-    return { ...baseResponse, checkout };
+    const response = { ...toResponse(payment), checkout };
+    if (!idempotency) return response;
+    return prisma.$transaction((tx) => runIdempotent(tx, idempotency, 201, async () => response));
   },
 
   async listTransactions(parentId: string, query: WalletTransactionsQuery) {

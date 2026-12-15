@@ -59,6 +59,7 @@ export const invoicesRepository = {
       freeVehicleLimit: number;
       cash: number;
       remainingCash: number;
+      note: string | null;
     }
   ) {
     return forTenant(organizationId).invoice.create({

@@ -644,6 +644,32 @@ async function main() {
       if (!d?.invoiceNum) throw new Error("Missing invoiceNum");
     }
   );
+  await check<{ items: Array<{ note: string | null }> } | Array<{ note: string | null }>>("4.3b Invoice with a note, read by the organization (v1.6)", 200, async () => {
+    const res = await request(
+      "POST",
+      `/api/superadmin/organization/generate-invoice/${org.id}?startDate=${today}&endDate=${today}`,
+      { token: saToken, body: { note: "Paid in two transfers." } }
+    );
+    if (res.status !== 201) throw new Error(JSON.stringify(res.body));
+    return request("GET", "/api/organization/invoice", { token: orgToken });
+  }, (d) => {
+    const items = Array.isArray(d) ? d : d.items;
+    if (!items.some((i) => i.note === "Paid in two transfers.") || !items.some((i) => i.note === null)) throw new Error(JSON.stringify(items));
+  });
+  await check<{ created: number; failed: Array<{ row: number; errors: Array<{ field: string }> }> }>("4.3c Import vehicles: one saved, one refused (v1.6)", 200, () =>
+    request("POST", "/api/organization/vehicles/import", {
+      token: orgToken,
+      body: {
+        rows: [
+          { busNum: `I-${String(ts).slice(-4)}`, plateNum: `IMP-${ts}`, maxSeats: 14, licenseExpiryDate: "2028-01-01", vehicleTypeId: vehicleType.id },
+          { busNum: "I-2", maxSeats: 14, licenseExpiryDate: "2028-01-01", vehicleTypeId: vehicleType.id },
+        ],
+      },
+    }),
+    (d) => {
+      if (d.created !== 1 || d.failed.length !== 1 || d.failed[0]!.row !== 2 || d.failed[0]!.errors[0]!.field !== "plateNum") throw new Error(JSON.stringify(d));
+    }
+  );
 
   // ── 5. Negative Checks ────────────────────────────────────────────────────
   // Create a 2nd driver, 3rd pickup point, 2nd route, and 2nd trip for isolated negative tests
@@ -1567,6 +1593,12 @@ async function main() {
   await checkNegative("7.26a PUT /profile with another parent's phone -> 409", 409, () =>
     request("PUT", "/api/parents/profile", { token: pA, body: { phone: parentBPhone } })
   );
+  await check<Record<string, unknown>>("7.26a PUT /profile alternativePhone (v1.6)", 200, () =>
+    request("PUT", "/api/parents/profile", { token: pA, body: { alternativePhone: "+201999999999" } }),
+    (d) => {
+      if (d.alternativePhone !== "+201999999999") throw new Error(JSON.stringify(d));
+    }
+  );
   await check<Record<string, unknown>>("7.26b PUT /profile name + image + password (password never returned)", 200, () =>
     request("PUT", "/api/parents/profile", {
       token: pA,
@@ -2096,7 +2128,29 @@ async function main() {
         if (d.totalSales !== 32.25) throw new Error(JSON.stringify(d));
       }
     );
-    await check("9.28 Parent A purchase history", 200, () => request("GET", `/api/parents/purchases?studentId=${student1.id}`, { token: pA }));
+    await check<{ dailyLimit: number; spentToday: number; remaining: number }>("9.27b Daily limit 40: spentToday 32.25, remaining 7.75 (v1.6)", 200, () =>
+      request("PUT", "/api/parents/purchase-limits", { token: pA, body: { studentId: student1.id, dailyLimit: 40 } }),
+      (d) => {
+        if (d.spentToday !== 32.25 || d.remaining !== 7.75) throw new Error(JSON.stringify(d));
+      }
+    );
+    await checkNegative("9.27c Sale above the daily limit -> 400", 400, async () => {
+      const res = await request("POST", "/api/financial/pay", { token: fT, body: payBody, headers: { "Idempotency-Key": `pay-limit-${ts}` } });
+      if ((res.body as { message?: string }).message !== "Daily limit exceeded") throw new Error(JSON.stringify(res.body));
+      return res;
+    });
+    await check("9.27d Remove the daily limit", 200, () =>
+      request("PUT", "/api/parents/purchase-limits", { token: pA, body: { studentId: student1.id, dailyLimit: null } })
+    );
+    await check<{ items: Array<{ status: string; rejectReason: string | null }> }>("9.28 Parent A purchase history with rejected sales", 200, () =>
+      request("GET", `/api/parents/purchases?studentId=${student1.id}`, { token: pA }),
+      (d) => {
+        for (const reason of ["Purchase blocked", "Insufficient balance", "Daily limit exceeded"]) {
+          if (!d.items.some((p) => p.status === "rejected" && p.rejectReason === reason)) throw new Error(`missing ${reason}`);
+        }
+        if (d.items.filter((p) => p.status === "accepted").length !== 1) throw new Error(JSON.stringify(d.items));
+      }
+    );
     await check("9.29 Parent A wallet transactions", 200, () => request("GET", `/api/parents/wallet/transactions?studentId=${student1.id}`, { token: pA }));
     await checkNegative("9.30 Org payout for an outsource department -> 403", 403, () =>
       request("POST", `/api/organization/financial-departments/${fdOut.id}/payouts`, { token: orgToken, body: { amount: 1 } })

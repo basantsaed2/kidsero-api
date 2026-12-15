@@ -31,4 +31,5 @@ export const updateVehicleSchema = z.object({
 });
 
 export type CreateVehicleInput = z.infer<typeof createVehicleSchema>;
+export type ImportVehicleInput = Omit<CreateVehicleInput, "licenseImage" | "busImage">;
 export type UpdateVehicleInput = z.infer<typeof updateVehicleSchema>;

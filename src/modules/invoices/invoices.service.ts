@@ -48,6 +48,7 @@ function formatInvoice(inv: {
   totalVehicles: number;
   cash: unknown;
   remainingCash: unknown;
+  note?: string | null;
   organization: { name: string; nameAr: string };
 }) {
   return {
@@ -63,6 +64,7 @@ function formatInvoice(inv: {
     },
     cash: Number(inv.cash),
     remainingCash: Number(inv.remainingCash),
+    note: inv.note ?? null,
   };
 }
 
@@ -80,7 +82,8 @@ export const invoicesService = {
 
   async generateForOrg(
     organizationId: string,
-    query: { startDate: string; endDate: string }
+    query: { startDate: string; endDate: string },
+    note: string | null = null
   ) {
     if (query.endDate < query.startDate) {
       throw new BadRequestError("Validation failed", [
@@ -133,6 +136,7 @@ export const invoicesService = {
           freeVehicleLimit,
           cash,
           remainingCash: cash,
+          note,
         });
 
         return formatInvoice(created);

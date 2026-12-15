@@ -258,14 +258,19 @@ export async function createStudentNotifications(
  */
 export async function createPaymentNotification(
   tx: Prisma.TransactionClient,
-  input: { parentId: string; paymentId: string; alertType: Extract<ParentAlertType, "paymentApproved" | "paymentRejected"> }
+  input: {
+    parentId: string;
+    paymentId: string;
+    studentId?: string | null;
+    alertType: Extract<ParentAlertType, "paymentApproved" | "paymentRejected">;
+  }
 ): Promise<string> {
   const id = randomUUID();
   await tx.parentNotification.create({
     data: {
       id,
       parentId: input.parentId,
-      studentId: null,
+      studentId: input.studentId ?? null,
       runId: null,
       tripId: null,
       pickupPointId: null,

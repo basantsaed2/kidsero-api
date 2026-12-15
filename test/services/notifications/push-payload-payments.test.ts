@@ -36,6 +36,17 @@ describe("Push payload: payment decisions (extension)", () => {
     });
   }
 
+  it("wallet payment (no plan): the text names the child in both languages", () => {
+    for (const alertType of ["paymentApproved", "paymentRejected"] as const) {
+      for (const language of ["ar", "en"] as const) {
+        const m = buildPushMessage({ ...base, language, alertType, studentId: "s1", studentName: "Ahmed", planName: null, planNameAr: null }) as Record<string, any>;
+        assert.match(m.notification.body, /Ahmed/);
+        assert.doesNotMatch(m.notification.body, /subscription|اشتراك|null|undefined|  /);
+        assert.equal(m.data.studentId, "s1");
+      }
+    }
+  });
+
   it("paymentRejected tells the parent to open the app for the reason (the notification object has no text field)", () => {
     const en = buildPushMessage({ ...base, language: "en", alertType: "paymentRejected" }) as Record<string, any>;
     assert.match(en.notification.body, /rejected.*reason/i);
