@@ -13,6 +13,7 @@
     "db:seed": "prisma db seed",
     "docs:openapi": "tsx scripts/generate-openapi.ts",
     "e2e": "tsx scripts/e2e-flow.ts",
+    "e2e:aboneh": "tsx scripts/e2e-aboneh.ts",
     "fcm:test": "tsx scripts/fcm-test.ts",
     "reconcile": "tsx scripts/reconcile.ts"
   },
@@ -26,11 +27,13 @@
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
+    "exceljs": "^4.4.0",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.5",
     "firebase-admin": "14.5.1",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
+    "jszip": "^3.10.2",
     "socket.io": "4.8.4",
     "zod": "^4.6.7"
   },
