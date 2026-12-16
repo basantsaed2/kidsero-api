@@ -1,9 +1,20 @@
 import { z } from "zod";
 import { fileUploadSchema } from "../../core/utils/file-storage";
 
-const studentCodesSchema = z
-  .array(z.string().trim().min(1, "Student code cannot be empty"))
-  .min(1, "At least one student code is required");
+/** Each child the parent links: the code and a photo of the child (contract §4.5). */
+const linkedStudentsSchema = z
+  .array(
+    z.object({
+      studentCode: z
+        .string({ error: "studentCode is required" })
+        .trim()
+        .min(1, "Student code cannot be empty"),
+      studentImage: fileUploadSchema,
+    }),
+    { error: "students must be an array" }
+  )
+  .min(1, "At least one student is required")
+  .refine((list) => new Set(list.map((s) => s.studentCode)).size === list.length, "A student code is repeated");
 
 // ── Device keys (extension, not in contract v2) ──
 export const devicePlatformSchema = z.enum(["android", "ios"]);
@@ -35,14 +46,13 @@ export const SAME_ALTERNATIVE_PHONE_MESSAGE = "alternativePhone cannot be the sa
 /** optional, null = none, not unique, never a login. */
 const alternativePhoneSchema = z.string().trim().min(1, "alternativePhone cannot be empty").max(191).nullable().optional();
 
-/** POST /api/parents/signup  + optional device keys). */
+/** POST /api/parents/signup (+ optional device keys). Children are linked later, with POST /children. */
 export const parentSignupSchema = z
   .object({
     name: z.string().trim().min(1, "Name is required"),
     phone: z.string().trim().min(1, "Phone is required"),
     alternativePhone: alternativePhoneSchema,
     password: z.string().min(6, "Password must be at least 6 characters"),
-    studentCodes: studentCodesSchema,
     ...optionalDeviceFields,
   })
   .superRefine(requirePlatformWithToken)
@@ -82,9 +92,9 @@ export const updateParentProfileSchema = z.object({
   image: fileUploadSchema.nullable().optional(),
 });
 
-/** POST /api/parents/children (contract v2 §4.5). */
+/** POST /api/parents/children (contract §4.5): the only way to link a child. */
 export const addChildrenSchema = z.object({
-  studentCodes: studentCodesSchema,
+  students: linkedStudentsSchema,
 });
 
 const isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;

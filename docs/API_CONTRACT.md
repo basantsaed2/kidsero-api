@@ -1253,17 +1253,7 @@ A student code may be linked to more than one parent account, so both guardians 
 {
   "name": "Hassan",
   "phone": "+201222222222",
-  "password": "123456",
-  "students": [
-    {
-      "studentCode": "STU-0001",
-      "studentImage": {
-        "fileName": "ahmed.jpg",
-        "mimeType": "image/jpeg",
-        "base64": "..."
-      }
-    }
-  ]
+  "password": "123456"
 }
 ```
 
@@ -1274,9 +1264,9 @@ A student code may be linked to more than one parent account, so both guardians 
 | `password` | string | yes, minimum 6 |
 | `studentCodes` | array of strings | yes, at least one |
 
-Each code must already exist. The parent cannot create a student. An unknown code returns 400, and errors[].field is students. studentImage is required for every code. It uses the FileUpload object in section 0.6 (jpeg, jpg, or png, max 5 MB). A missing image returns 400. The saved photo becomes the student image shown to the financial department at payment.
+Signup does not link a child. There is no student code and no photo in this request. The parent links a child later from inside the app with POST /children.
 
-Response 201: the same shape as login (4.2). The children are already linked.
+Response 201: the same shape as login (4.2). No children are linked yet.
 
 ### 4.2 Login
 
@@ -1353,7 +1343,7 @@ The children linked to this parent.
 
 #### POST `/children`
 
-Adds more children after sign up.
+This is the only way to link a child. It is used inside the app after signup, not on the signup request.
 
 ```json
 {
@@ -2070,14 +2060,11 @@ DELETE of a product that was already sold returns **409**. Set `isActive` to fal
 
 ### 8.5 Pay with the bracelet
 
-#### POST `/pay`
+#### POST `/pay/scan`
 
 ```json
 {
-  "studentCode": "NFC-00128",
-  "items": [
-    { "productId": "prod1", "variationId": "var1", "quantity": 2 }
-  ]
+  "studentCode": "STU-0001"
 }
 ```
 
@@ -2090,40 +2077,46 @@ DELETE of a product that was already sold returns **409**. Set `isActive` to fal
 | Total is greater than walletBalance | 400 Insufficient balance |
 | quantity is less than 1, or items is empty | 400 |
 
-Total is the sum of `variation.price` times `quantity`. The student wallet decreases by the total. The department `availableBalance` increases by the total.
+Scanning does not take money and does not create a purchase. The response is the child the bracelet belongs to, including studentImage. The department shows that photo first. The cashier confirms the payment only after the photo matches the child, or rejects it if the bracelet looks stolen.
 
 ```json
 {
   "message": "success",
   "data": {
-    "id": "pu1",
     "student": {
       "id": "s1",
       "name": "Ahmed",
       "studentCode": "STU-0001",
       "studentImage": "https://cdn.kidsero.com/uploads/students/s1.jpg"
-    },
-    "items": [
-      {
-        "productId": "prod1",
-        "productName": "Juice",
-        "productNameAr": "عصير",
-        "variationId": "var1",
-        "variationName": "Small",
-        "variationNameAr": "صغير",
-        "quantity": 2,
-        "unitPrice": 10,
-        "lineTotal": 20
-      }
-    ],
-    "total": 20,
-    "studentWalletBalance": 30,
-    "createdAt": "2026-12-07T11:05:00Z"
+    }
   }
 }
 ```
 
-studentImage is the photo the parent uploaded when linking this student code. The department shows it before completing the sale so the cashier can confirm the child is the bracelet owner. It is null only when no parent has linked this code yet.
+studentImage is the photo the parent uploaded when linking this code inside the app. It is null only when no parent has linked this code. 404 if the code is unknown or the student is not in this organization.
+
+#### POST `/pay`
+
+```json
+{
+  "studentCode": "STU-0001",
+  "items": [
+    { "productId": "prod1", "variationId": "var1", "quantity": 2 }
+  ]
+}
+```
+
+The department app calls this only after scan, and only after the cashier has seen the photo and confirmed it is the child. This is the call that charges the wallet. The total is the sum of variation.price times quantity. The student wallet decreases by the total and the department availableBalance increases by the total. Idempotency-Key is required, as in section 12. The response data is the purchase, with status accepted, and the same student object as the scan, including studentImage.
+
+#### POST `/pay/reject`
+
+```json
+{
+  "studentCode": "STU-0001"
+}
+```
+
+The cashier calls this after scan, instead of confirm, when the person with the bracelet is not the child in the photo. Reject does not charge the wallet and does not create a sale. Every parent linked to this student receives a notification with alertType braceletUsedByOther. It means someone other than their child used the bracelet. tripId is null. studentId is this student. If no parent is linked, the rejection is still accepted and no notification is sent.
 
 ### 8.6 Wallet and payout
 
@@ -3136,17 +3129,7 @@ Trips, routes, zones, roles, plans, parent plans, payment methods, financial dep
   "name": "Hassan",
   "phone": "+201222222222",
   "alternativePhone": "+201233333333",
-  "password": "123456",
-  "students": [
-    {
-      "studentCode": "STU-0001",
-      "studentImage": {
-        "fileName": "ahmed.jpg",
-        "mimeType": "image/jpeg",
-        "base64": "..."
-      }
-    }
-  ]
+  "password": "123456"
 }
 ```
 
@@ -3156,7 +3139,7 @@ Trips, routes, zones, roles, plans, parent plans, payment methods, financial dep
 
 `GET /profile` and `PUT /profile` include `alternativePhone`. The parent can change it later. Changing it does not change the login phone. The login phone remains the `phone` field.
 
-Linking a child, on signup and on POST /children, requires a photo for every code. The field is students, not studentCodes. Each item is studentCode plus studentImage. studentImage is the FileUpload object from section 0.6. That photo is the student image returned on POST /pay.
+Signup does not link a child. Linking is only POST /children, after the parent is inside the app. Each item is studentCode plus a required studentImage. That photo is what POST /pay/scan returns. POST /pay charges only after the department confirms that photo. POST /pay/reject does not charge, and it alerts the parent that someone other than their child used the bracelet.
 
 ### 17. Daily purchase limit
 

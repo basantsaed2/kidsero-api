@@ -1224,11 +1224,11 @@ async function main() {
   // limiter slot is used by the financial department login in section 9.
 
   const parentA = await check<{ token: string; user: { id: string; name: string; phone: string; image: string | null } }>(
-    "7.2 Parent A signup with student 1 + Nour",
+    "7.2 Parent A signup (no children)",
     201,
     () =>
       request("POST", "/api/parents/signup", {
-        body: { name: "Parent A", phone: parentAPhone, password: parentPassword, studentCodes: [s1.studentCode, studentN.studentCode] },
+        body: { name: "Parent A", phone: parentAPhone, password: parentPassword },
       }),
     (d) => {
       if (!d.token || d.user.phone !== parentAPhone || d.user.image !== null) throw new Error(JSON.stringify(d));
@@ -1236,15 +1236,15 @@ async function main() {
   );
   await checkNegative("7.3 Parent signup with a taken phone -> 409", 409, () =>
     request("POST", "/api/parents/signup", {
-      body: { name: "Dup", phone: parentAPhone, password: parentPassword, studentCodes: [s1.studentCode] },
+      body: { name: "Dup", phone: parentAPhone, password: parentPassword },
     })
   );
   const parentB = await check<{ token: string; user: { id: string } }>(
-    "7.4 Parent B signup with student 1 (same student, 2nd parent)",
+    "7.4 Parent B signup",
     201,
     () =>
       request("POST", "/api/parents/signup", {
-        body: { name: "Parent B", phone: parentBPhone, password: parentPassword, studentCodes: [s1.studentCode] },
+        body: { name: "Parent B", phone: parentBPhone, password: parentPassword },
       })
   );
   const parentALogin = await check<{ token: string; user: { id: string } }>("7.5 Parent A login", 200, () =>
@@ -1254,19 +1254,32 @@ async function main() {
   const pB = parentB.token;
   if (parentALogin.user.id !== parentA.user.id) throw new Error("Login returned another parent");
 
+  const childBody = (...codes: string[]) => ({
+    students: codes.map((studentCode) => ({ studentCode, studentImage: fileUpload(`${studentCode}.png`) })),
+  });
+  await check<ParentChildRes>("7.5b Parent A links student 1 + Nour with photos", 200, () =>
+    request("POST", "/api/parents/children", { token: pA, body: childBody(s1.studentCode, studentN.studentCode) })
+  );
+  await check<ParentChildRes>("7.5c Parent B links student 1 (same student, 2nd parent)", 200, () =>
+    request("POST", "/api/parents/children", { token: pB, body: childBody(s1.studentCode) })
+  );
+  await checkNegative("7.5d POST /children without a photo -> 400", 400, () =>
+    request("POST", "/api/parents/children", { token: pB, body: { students: [{ studentCode: zed.studentCode }] } })
+  );
+
   await check<ParentChildRes>("7.6 Parent A GET /children", 200, () => request("GET", "/api/parents/children", { token: pA }), (d) => {
     if (d.length !== 2) throw new Error(`Expected 2 children, got ${d.length}`);
     const c1 = d.find((c) => c.id === student1.id);
     if (!c1 || c1.organizationName !== `Org ${ts}` || c1.grade !== s1.grade) throw new Error(JSON.stringify(d));
   });
   await checkNegative("7.7a POST /children with a code already linked -> 409", 409, () =>
-    request("POST", "/api/parents/children", { token: pB, body: { studentCodes: [s1.studentCode] } })
+    request("POST", "/api/parents/children", { token: pB, body: childBody(s1.studentCode) })
   );
   await checkNegative("7.7b POST /children with an unknown code -> 400", 400, () =>
-    request("POST", "/api/parents/children", { token: pB, body: { studentCodes: ["STU-NOPE"] } })
+    request("POST", "/api/parents/children", { token: pB, body: childBody("STU-NOPE") })
   );
   await check<ParentChildRes>("7.7c Parent B links Zed", 200, () =>
-    request("POST", "/api/parents/children", { token: pB, body: { studentCodes: [zed.studentCode] } }),
+    request("POST", "/api/parents/children", { token: pB, body: childBody(zed.studentCode) }),
     (d) => {
       if (d.length !== 2) throw new Error(`Expected 2 children, got ${d.length}`);
     }
@@ -2097,11 +2110,28 @@ async function main() {
     await check("9.20b Parent B logout", 200, () => request("POST", "/api/parents/logout", { token: pB }));
     await checkNegative("9.20c Revoked parent token -> 401", 401, () => request("GET", "/api/parents/profile", { token: pB }));
     await check("9.21 Parent A removes the block", 200, () => request("DELETE", `/api/parents/blocks/${block.id}`, { token: pA }));
+    await check<{ student: { id: string; studentImage: string | null } }>("9.21b /pay/scan shows the child's photo", 200, () =>
+      request("POST", "/api/financial/pay/scan", { token: fT, body: { studentCode: bracelet } }),
+      (d) => {
+        if (d.student.id !== student1.id || !d.student.studentImage) throw new Error(JSON.stringify(d));
+      }
+    );
+    await checkNegative("9.21c /pay/scan with an unknown code -> 404", 404, () =>
+      request("POST", "/api/financial/pay/scan", { token: fT, body: { studentCode: "STU-NOPE" } })
+    );
+    await check("9.21d /pay/reject", 200, () => request("POST", "/api/financial/pay/reject", { token: fT, body: { studentCode: bracelet } }));
+    await check<NotificationPage>("9.21e Parent A got braceletUsedByOther", 200, () =>
+      request("GET", `/api/parents/notifications?studentId=${student1.id}`, { token: pA }),
+      (d) => {
+        const n = d.items[0];
+        if (n?.alertType !== "braceletUsedByOther" || n.tripId !== null || n.studentId !== student1.id) throw new Error(JSON.stringify(n));
+      }
+    );
     const payKey = { "Idempotency-Key": `pay-${ts}` };
-    const purchase = await check<{ id: string; total: number; studentWalletBalance: number }>("9.22 /pay 2x12.50 + 7.25 = 32.25", 201, () =>
+    const purchase = await check<{ id: string; status: string; total: number; studentWalletBalance: number; student: { studentImage: string | null } }>("9.22 /pay 2x12.50 + 7.25 = 32.25", 201, () =>
       request("POST", "/api/financial/pay", { token: fT, body: payBody, headers: payKey }),
       (d) => {
-        if (d.total !== 32.25 || d.studentWalletBalance !== 68) throw new Error(JSON.stringify(d));
+        if (d.total !== 32.25 || d.studentWalletBalance !== 68 || d.status !== "accepted" || !d.student.studentImage) throw new Error(JSON.stringify(d));
       }
     );
     await check<{ id: string }>("9.23 Same key replays the purchase", 201, async () => {

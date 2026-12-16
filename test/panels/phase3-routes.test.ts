@@ -172,6 +172,22 @@ describe("Phase 3 routes over HTTP", () => {
     assert.equal(db.t("IdempotencyKey").length, 1);
   });
 
+  it("POST /pay/scan and /pay/reject: strict body, financial token only", async () => {
+    for (const path of ["/api/financial/pay/scan", "/api/financial/pay/reject"]) {
+      assert.equal((await req("POST", path, { token: tokens.org, body: { studentCode: "STU-0001" } })).status, 403);
+      assert.equal((await req("POST", path, { token: tokens.financial, body: {} })).status, 400);
+      assert.equal((await req("POST", path, { token: tokens.financial, body: { studentCode: "STU-0001", extra: 1 } })).status, 400);
+      assert.equal((await req("POST", path, { token: tokens.financial, body: { studentCode: "STU-0003" } })).status, 404);
+    }
+    const scan = await req("POST", "/api/financial/pay/scan", { token: tokens.financial, body: { studentCode: "STU-0001" } });
+    assert.equal(scan.status, 200);
+    assert.equal(scan.body.data.student.id, "s1");
+    const reject = await req("POST", "/api/financial/pay/reject", { token: tokens.financial, body: { studentCode: "STU-0001" } });
+    assert.equal(reject.status, 200);
+    assert.deepEqual(reject.body.data, {});
+    assert.equal(db.t("Purchase").length, 0);
+  });
+
   it("department payouts: 403 for a non-outsource department with the contract message; an outsource one can request", async () => {
     const r = await req("POST", "/api/financial/payouts", { token: tokens.financial, body: { amount: 1 } });
     assert.equal(r.status, 403);

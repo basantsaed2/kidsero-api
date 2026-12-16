@@ -160,9 +160,12 @@ async function main() {
     students.push(await step(`20.10 School student ${name}`, 201, call("POST", `${ORG}/students`, sc, { name, grade: "3", classroom: "A", zoneId: zone.id, parentNum: "+201500000001" })));
   }
   const [s1, , s3] = students;
-  const parent = (await step("20.11 Parent signup with the three children", 201, call("POST", `${PAR}/signup`, undefined, {
-    name: "Hassan", phone: `+2018${tail}`, password: "123456", studentCodes: students.map((s) => s.studentCode),
+  const parent = (await step("20.11 Parent signup", 201, call("POST", `${PAR}/signup`, undefined, {
+    name: "Hassan", phone: `+2018${tail}`, password: "123456",
   }))).token;
+  await step("20.11b Parent links the three children", 200, call("POST", `${PAR}/children`, parent, {
+    students: students.map((s) => ({ studentCode: s.studentCode, studentImage: image("child.png") })),
+  }), (d) => d.length === 3 && d.every((c: Json) => c.image));
   const childrenOf = (id: string) => (d: Json) => d.children.find((c: Json) => c.id === id).trips;
 
   await step("21.1 A driver with no trip is not listed", 200, call("GET", `${PAR}/aboneh`, parent), (d) => !d.some((x: Json) => x.driver.id === abFleet.driver.id));

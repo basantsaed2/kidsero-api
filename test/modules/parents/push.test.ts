@@ -775,7 +775,7 @@ describe("Parent devices", () => {
 
     const signup = await runValidate(
       { body: parentSignupSchema },
-      { name: "A", phone: "+20", password: "123456", studentCodes: ["STU-1"], fcmToken: "tok" }
+      { name: "A", phone: "+20", password: "123456", fcmToken: "tok" }
     );
     assert.ok(signup.error instanceof AppError && signup.error.errors.some((e) => e.field === "platform"));
 
@@ -887,14 +887,12 @@ describe("Parent devices", () => {
     const outside = useDeviceStore();
     const committed = new Map<string, unknown>();
     const tx = fakeSignupTransaction(committed);
-    parentsRepository.findStudentsByCodes = (async () => [{ id: "s1", studentCode: "STU-1" }]) as unknown as typeof parentsRepository.findStudentsByCodes;
     parentsRepository.findByPhone = (async () => null) as unknown as typeof parentsRepository.findByPhone;
 
     const out = await parentsService.signup({
       name: "New",
       phone: "+203",
       password: "123456",
-      studentCodes: ["STU-1"],
       fcmToken: "tokNew",
       platform: "android",
     });
@@ -905,19 +903,13 @@ describe("Parent devices", () => {
     assert.equal(outside.upsertCalls, 0, "the device must be written through the transaction client");
   });
 
-  it("a failed signup (unknown code or duplicate phone) leaves no device behind", async () => {
+  it("a failed signup (duplicate phone) leaves no device behind", async () => {
     useDeviceStore();
     const committed = new Map<string, unknown>();
-    const input = { name: "X", phone: "+204", password: "123456", studentCodes: ["STU-1"], fcmToken: "tokFail", platform: "ios" as const };
-
-    // unknown code: 400 before anything is created
-    fakeSignupTransaction(committed);
-    parentsRepository.findStudentsByCodes = (async () => []) as unknown as typeof parentsRepository.findStudentsByCodes;
-    await assert.rejects(() => parentsService.signup(input), (e: unknown) => e instanceof AppError && e.statusCode === 400);
-    assert.equal(committed.size, 0);
+    const input = { name: "X", phone: "+204", password: "123456", fcmToken: "tokFail", platform: "ios" as const };
 
     // duplicate phone found up front: 409
-    parentsRepository.findStudentsByCodes = (async () => [{ id: "s1", studentCode: "STU-1" }]) as unknown as typeof parentsRepository.findStudentsByCodes;
+    fakeSignupTransaction(committed);
     parentsRepository.findByPhone = (async () => ({ id: "par-x" })) as unknown as typeof parentsRepository.findByPhone;
     await assert.rejects(() => parentsService.signup(input), (e: unknown) => e instanceof AppError && e.statusCode === 409);
     assert.equal(committed.size, 0);

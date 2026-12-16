@@ -21,7 +21,7 @@ describe("Parent alternative phone (contract v1.6 §16)", () => {
   });
   afterEach(() => Object.assign(parentsRepository, original));
 
-  const signup = { name: "Hassan", phone: "+201", password: "123456", studentCodes: ["STU-0001"] };
+  const signup = { name: "Hassan", phone: "+201", password: "123456" };
 
   it("signup: optional or null; the same value as phone → 400 on alternativePhone", () => {
     assert.ok(parentSignupSchema.safeParse(signup).success);

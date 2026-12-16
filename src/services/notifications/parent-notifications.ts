@@ -184,10 +184,10 @@ async function createPushDeliveries(
 /** One notification per linked parent of `studentId`. */
 export interface StudentNotificationInput {
   studentId: string;
-  alertType: Extract<ParentAlertType, "absent" | "arrivedHome" | "transferRequest" | "schoolBusRequest">;
-  /** trip_run id; null for a transfer. */
+  alertType: Extract<ParentAlertType, "absent" | "arrivedHome" | "transferRequest" | "schoolBusRequest" | "braceletUsedByOther">;
+  /** trip_run id; null when the notification is not about a trip. */
   runId: string | null;
-  /** trip id; null for a transfer. */
+  /** trip id; null like runId. */
   tripId: string | null;
   /** The child's stop; null for a transfer or a child without a stop. */
   pickupPointId: string | null;

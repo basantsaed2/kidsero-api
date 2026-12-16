@@ -16592,7 +16592,7 @@
         "tags": [
           "Parent App / Auth"
         ],
-        "summary": "Parent sign up with one or more student codes",
+        "summary": "Parent sign up (children are linked later with POST /children)",
         "security": [],
         "requestBody": {
           "required": true,
@@ -16603,8 +16603,7 @@
                 "required": [
                   "name",
                   "phone",
-                  "password",
-                  "studentCodes"
+                  "password"
                 ],
                 "properties": {
                   "name": {
@@ -16622,13 +16621,6 @@
                   "password": {
                     "type": "string",
                     "minLength": 6
-                  },
-                  "studentCodes": {
-                    "type": "array",
-                    "minItems": 1,
-                    "items": {
-                      "type": "string"
-                    }
                   },
                   "fcmToken": {
                     "type": "string",
@@ -16662,10 +16654,7 @@
                 "name": "Hassan",
                 "phone": "+201222222222",
                 "alternativePhone": "+201233333333",
-                "password": "123456",
-                "studentCodes": [
-                  "STU-0001"
-                ]
+                "password": "123456"
               }
             }
           }
@@ -17339,7 +17328,8 @@
         "tags": [
           "Parent App / Children"
         ],
-        "summary": "Link more children by student code",
+        "summary": "Link children by student code, with a photo of each child",
+        "description": "Contract §4.5: the only way to link a child. Each photo (jpeg, jpg or png, at most 5 MB) becomes the student image, replaces the previous one, and is what POST /api/financial/pay/scan shows. Unknown or repeated code, or a missing photo → 400; already linked → 409. Nothing is linked when one child fails.",
         "requestBody": {
           "required": true,
           "content": {
@@ -17347,21 +17337,40 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "studentCodes"
+                  "students"
                 ],
                 "properties": {
-                  "studentCodes": {
+                  "students": {
                     "type": "array",
                     "minItems": 1,
                     "items": {
-                      "type": "string"
+                      "type": "object",
+                      "required": [
+                        "studentCode",
+                        "studentImage"
+                      ],
+                      "properties": {
+                        "studentCode": {
+                          "type": "string"
+                        },
+                        "studentImage": {
+                          "$ref": "#/components/schemas/FileUpload"
+                        }
+                      }
                     }
                   }
                 }
               },
               "example": {
-                "studentCodes": [
-                  "STU-0003"
+                "students": [
+                  {
+                    "studentCode": "STU-0003",
+                    "studentImage": {
+                      "fileName": "mona.jpg",
+                      "mimeType": "image/jpeg",
+                      "base64": "..."
+                    }
+                  }
                 ]
               }
             }
@@ -25404,6 +25413,250 @@
         }
       }
     },
+    "/api/financial/pay/scan": {
+      "post": {
+        "tags": [
+          "Financial App / Pay"
+        ],
+        "summary": "Show the child a bracelet belongs to, with the photo (no charge)",
+        "description": "Contract §8.5. First step of a sale: the cashier compares studentImage with the child, then calls POST /pay to charge or POST /pay/reject. Nothing is stored. 404 unknown code or another organization, 403 Pro plan required. Blocks, the daily limit and the balance need the items and are checked by POST /pay.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "studentCode"
+                ],
+                "properties": {
+                  "studentCode": {
+                    "type": "string",
+                    "maxLength": 191
+                  }
+                }
+              },
+              "example": {
+                "studentCode": "STU-0001"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "student"
+                      ],
+                      "properties": {
+                        "student": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "studentCode": {
+                              "type": "string"
+                            },
+                            "studentImage": {
+                              "type": "string",
+                              "format": "uri",
+                              "nullable": true,
+                              "description": "The photo to compare with the child"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {
+                      "student": {
+                        "id": "s1",
+                        "name": "Ahmed",
+                        "studentCode": "STU-0001",
+                        "studentImage": "https://cdn.kidsero.com/uploads/students/s1.jpg"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "financialAuth": []
+          }
+        ]
+      }
+    },
+    "/api/financial/pay/reject": {
+      "post": {
+        "tags": [
+          "Financial App / Pay"
+        ],
+        "summary": "Refuse a scanned bracelet: the person is not the child in the photo",
+        "description": "Contract §8.5. No charge and no purchase. Every linked parent gets a braceletUsedByOther notification (and push). Accepted also when no parent is linked. 404 unknown code or another organization.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "studentCode"
+                ],
+                "properties": {
+                  "studentCode": {
+                    "type": "string",
+                    "maxLength": 191
+                  }
+                }
+              },
+              "example": {
+                "studentCode": "STU-0001"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "type": "object"
+                    }
+                  },
+                  "example": {
+                    "message": "success",
+                    "data": {}
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (wrong panel or missing permission)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "financialAuth": []
+          }
+        ]
+      }
+    },
     "/api/financial/pay": {
       "post": {
         "tags": [
@@ -25508,10 +25761,12 @@
                     "message": "success",
                     "data": {
                       "id": "pu1",
+                      "status": "accepted",
                       "student": {
                         "id": "s1",
                         "name": "Ahmed",
-                        "studentCode": "STU-0001"
+                        "studentCode": "STU-0001",
+                        "studentImage": "https://cdn.kidsero.com/uploads/students/s1.jpg"
                       },
                       "items": [
                         {
@@ -35518,9 +35773,10 @@
               "transferRequest",
               "paymentApproved",
               "paymentRejected",
-              "schoolBusRequest"
+              "schoolBusRequest",
+              "braceletUsedByOther"
             ],
-            "description": "paymentApproved / paymentRejected are an extension (x-extension, docs/CONTRACT_EXTENSIONS.md): studentId, studentName, tripId and pickupPointId are null and referenceId is the payment id (read the reject reason from GET /api/parents/payments/{referenceId})."
+            "description": "braceletUsedByOther (contract §8.5): the cashier refused the bracelet because the person was not the child; tripId, pickupPointId and referenceId are null. paymentApproved / paymentRejected are an extension (x-extension, docs/CONTRACT_EXTENSIONS.md): studentId, studentName, tripId and pickupPointId are null and referenceId is the payment id (read the reject reason from GET /api/parents/payments/{referenceId})."
           },
           "studentId": {
             "type": "string",
@@ -37795,6 +38051,7 @@
         "type": "object",
         "required": [
           "id",
+          "status",
           "student",
           "items",
           "total",
@@ -37804,6 +38061,12 @@
         "properties": {
           "id": {
             "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "accepted"
+            ]
           },
           "student": {
             "type": "object",
@@ -37816,6 +38079,12 @@
               },
               "studentCode": {
                 "type": "string"
+              },
+              "studentImage": {
+                "type": "string",
+                "format": "uri",
+                "nullable": true,
+                "description": "The photo to compare with the child"
               }
             }
           },

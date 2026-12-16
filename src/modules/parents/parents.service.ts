@@ -34,18 +34,33 @@ function isUniqueViolation(err: unknown): boolean {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
 }
 
-/** Resolves student codes → ids. Unknown code → 400 with field `studentCodes`. */
+/** Student ids of the codes, in order. Unknown code → 400 with field `students`. */
 async function resolveStudentCodes(codes: string[]): Promise<string[]> {
-  const unique = [...new Set(codes)];
-  const found = await parentsRepository.findStudentsByCodes(unique);
+  const found = await parentsRepository.findStudentsByCodes(codes);
   const byCode = new Map(found.map((s) => [s.studentCode, s.id]));
-  const unknown = unique.filter((c) => !byCode.has(c));
+  const unknown = codes.filter((c) => !byCode.has(c));
   if (unknown.length > 0) {
     throw new BadRequestError("Validation failed", [
-      { field: "studentCodes", message: `Unknown student code: ${unknown.join(", ")}` },
+      { field: "students", message: `Unknown student code: ${unknown.join(", ")}` },
     ]);
   }
-  return unique.map((c) => byCode.get(c)!);
+  return codes.map((c) => byCode.get(c)!);
+}
+
+const alreadyLinkedError = () =>
+  new ConflictError("Student code already linked to this parent", [
+    { field: "students", message: "Student code already linked to this parent" },
+  ]);
+
+/** A leftover photo must not change the answer of a request that is already decided. */
+async function deletePhotos(paths: string[]): Promise<void> {
+  for (const path of paths) {
+    try {
+      await fileStorage.delete(path);
+    } catch (err) {
+      console.error(`[parents] could not delete a student photo: ${err instanceof Error ? err.message : "error"}`);
+    }
+  }
 }
 
 function formatProfile(parent: { id: string; name: string; phone: string; alternativePhone: string | null; image: string | null }) {
@@ -119,22 +134,19 @@ function rideOrganizationIds(child: ParentChildRow): string[] {
 }
 
 export const parentsService = {
-  /** POST /signup — creates the parent and links the children in one transaction. */
+  /** POST /signup — no child is linked here; the parent links them with POST /children. */
   async signup(input: ParentSignupInput) {
-    const studentIds = await resolveStudentCodes(input.studentCodes);
-
     if (await parentsRepository.findByPhone(input.phone)) {
       throw phoneTakenError();
     }
 
     const password = await bcrypt.hash(input.password, 10);
     try {
-      const parent = await parentsRepository.createWithChildren({
+      const parent = await parentsRepository.create({
         name: input.name,
         phone: input.phone,
         alternativePhone: input.alternativePhone ?? null,
         password,
-        studentIds,
         device: deviceFromAuthInput(input),
       });
       return authService.issueParentSession(parent);
@@ -234,23 +246,32 @@ export const parentsService = {
     );
   },
 
-  /** POST /children — 400 unknown code, 409 already linked; returns the full list. */
+  /**
+   * POST /children — 400 unknown code or bad photo, 409 already linked; returns
+   * the full list. Each photo becomes the student image (the one POST /pay/scan
+   * shows) and replaces the previous one. Nothing is kept when one child fails.
+   */
   async addChildren(parentId: string, input: AddChildrenInput) {
-    const studentIds = await resolveStudentCodes(input.studentCodes);
+    const studentIds = await resolveStudentCodes(input.students.map((s) => s.studentCode));
     const already = await parentsRepository.findLinkedStudentIds(parentId, studentIds);
-    if (already.length > 0) {
-      throw new ConflictError("Student code already linked to this parent", [
-        { field: "studentCodes", message: "Student code already linked to this parent" },
-      ]);
-    }
+    if (already.length > 0) throw alreadyLinkedError();
+
+    const saved: string[] = [];
+    let replaced: string[];
     try {
-      await parentsRepository.linkChildren(parentId, studentIds);
-    } catch (err) {
-      if (isUniqueViolation(err)) {
-        throw new ConflictError("Student code already linked to this parent");
+      for (const [i, s] of input.students.entries()) {
+        saved.push(await fileStorage.save("students", s.studentImage, `students.${i}.studentImage`));
       }
+      replaced = await parentsRepository.linkChildren(
+        parentId,
+        studentIds.map((studentId, i) => ({ studentId, image: saved[i]! }))
+      );
+    } catch (err) {
+      await deletePhotos(saved);
+      if (isUniqueViolation(err)) throw alreadyLinkedError();
       throw err;
     }
+    await deletePhotos(replaced);
     return parentsService.listChildren(parentId);
   },
 

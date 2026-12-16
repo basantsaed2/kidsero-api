@@ -58,6 +58,7 @@ enum ParentAlertType {
   paymentApproved
   paymentRejected
   schoolBusRequest
+  braceletUsedByOther
 }
 
 enum DriverType {

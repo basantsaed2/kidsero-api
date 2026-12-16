@@ -16,7 +16,7 @@ describe("Push payload: absent, arrivedHome, transferRequest (v1.3)", () => {
     childStopNameAr: "البوابة 3",
   };
 
-  for (const alertType of ["absent", "arrivedHome"] as const) {
+  for (const alertType of ["absent", "arrivedHome", "braceletUsedByOther"] as const) {
     it(`${alertType} is a visible push in ar (default) and en`, () => {
       const ar = buildPushMessage({ ...base, language: null, alertType }) as Record<string, any>;
       const en = buildPushMessage({ ...base, language: "en", alertType }) as Record<string, any>;

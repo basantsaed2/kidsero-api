@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { dateSchema, endNotBeforeStart } from "../../core/utils/date-range";
 
+const studentCodeSchema = z.string({ error: "studentCode is required" }).trim().min(1, "studentCode is required").max(191);
+
+/** POST /api/financial/pay/scan and /pay/reject (contract §8.5). */
+export const braceletSchema = z.object({ studentCode: studentCodeSchema }).strict();
+
 /**
  * POST /api/financial/pay : the student is found
  * by studentCode, read from the bracelet or typed). Strict: extra keys, such as
@@ -8,7 +13,7 @@ import { dateSchema, endNotBeforeStart } from "../../core/utils/date-range";
  */
 export const paySchema = z
   .object({
-    studentCode: z.string({ error: "studentCode is required" }).trim().min(1, "studentCode is required").max(191),
+    studentCode: studentCodeSchema,
     items: z
       .array(
         z
@@ -39,5 +44,6 @@ export const parentPurchasesQuerySchema = z
   })
   .refine(endNotBeforeStart, { message: "endDate must not be before startDate", path: ["endDate"] });
 
+export type BraceletInput = z.infer<typeof braceletSchema>;
 export type PayInput = z.infer<typeof paySchema>;
 export type ParentPurchasesQuery = z.infer<typeof parentPurchasesQuerySchema>;

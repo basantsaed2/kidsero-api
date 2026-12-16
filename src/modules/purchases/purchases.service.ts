@@ -4,15 +4,18 @@ import { IdempotencyHandle, runIdempotent } from "../../core/middlewares/idempot
 import { PRO_PLAN_REQUIRED_MESSAGE } from "../../core/middlewares/pro-plan.middleware";
 import { createdAtRange } from "../../core/utils/date-range";
 import { buildPaginatedResult, parsePagination } from "../../core/utils/pagination";
+import { fileStorage } from "../../core/utils/file-storage";
 import { moneyToNumber } from "../../core/utils/money";
 import { prisma } from "../../prisma/client";
+import { createStudentNotifications, findLinkedParents } from "../../services/notifications/parent-notifications";
+import { kickPushDispatch } from "../../services/notifications/push-dispatcher";
 import { AuditActor, auditRepository } from "../audit/audit.repository";
 import { financialDepartmentsRepository } from "../financial-departments/financial-departments.repository";
 import { ledgerRepository } from "../ledger/ledger.repository";
 import { dailyLimitStatus, spentToday } from "../purchase-limits/purchase-limits.service";
 import { subscriptionsService } from "../subscriptions/subscriptions.service";
 import { PurchaseWithItems, purchasesRepository } from "./purchases.repository";
-import { ParentPurchasesQuery, PayInput } from "./purchases.schema";
+import { BraceletInput, ParentPurchasesQuery, PayInput } from "./purchases.schema";
 
 export const PURCHASE_BLOCKED_MESSAGE = "Purchase blocked";
 export const INSUFFICIENT_BALANCE_MESSAGE = "Insufficient balance";
@@ -30,11 +33,20 @@ const itemOut = (i: PurchaseWithItems["items"][number]) => ({
   lineTotal: moneyToNumber(i.lineTotal),
 });
 
-/** POST /api/financial/pay response (contract v1.3 §8.5). */
+/** The bracelet owner, with the photo the cashier compares (contract §8.5). */
+const braceletStudent = (s: { id: string; name: string; studentCode: string; studentImage: string | null }) => ({
+  id: s.id,
+  name: s.name,
+  studentCode: s.studentCode,
+  studentImage: fileStorage.getPublicUrl(s.studentImage),
+});
+
+/** POST /api/financial/pay response (contract §8.5). */
 export function formatPayResult(p: PurchaseWithItems, studentWalletBalance: Prisma.Decimal) {
   return {
     id: p.id,
-    student: { id: p.student.id, name: p.student.name, studentCode: p.student.studentCode },
+    status: p.status,
+    student: braceletStudent(p.student),
     items: p.items.map((i) => ({ productId: i.productId, variationId: i.variationId, ...itemOut(i) })),
     total: moneyToNumber(p.total),
     studentWalletBalance: moneyToNumber(studentWalletBalance),
@@ -91,6 +103,37 @@ async function storeRejection(departmentId: string, { reply, sale }: RejectedSal
 const invalidItems = (message: string) => new BadRequestError(message, [{ field: "items", message }]);
 
 export const purchasesService = {
+  /**
+   * POST /api/financial/pay/scan: who the bracelet belongs to. Reads only. The
+   * rules that need items (blocks, daily limit, balance) are checked by /pay.
+   */
+  async scan(organizationId: string, input: BraceletInput) {
+    const student = await purchasesRepository.findStudentByCode(prisma, input.studentCode, organizationId);
+    if (!student) throw new NotFoundError(STUDENT_CODE_NOT_FOUND_MESSAGE);
+    if (!(await subscriptionsService.anyLinkedParentHasFeature(student.id, "financial"))) {
+      throw new ForbiddenError(PRO_PLAN_REQUIRED_MESSAGE);
+    }
+    return { student: braceletStudent(student) };
+  },
+
+  /**
+   * POST /api/financial/pay/reject: the person is not the child in the photo.
+   * No money and no purchase; every linked parent is notified (no Pro check).
+   */
+  async rejectBracelet(organizationId: string, input: BraceletInput) {
+    const student = await purchasesRepository.findStudentByCode(prisma, input.studentCode, organizationId);
+    if (!student) throw new NotFoundError(STUDENT_CODE_NOT_FOUND_MESSAGE);
+    const notified = await prisma.$transaction(async (tx) =>
+      createStudentNotifications(
+        tx,
+        [{ studentId: student.id, alertType: "braceletUsedByOther", runId: null, tripId: null, pickupPointId: null, referenceId: null }],
+        await findLinkedParents(tx, [student.id])
+      )
+    );
+    if (notified > 0) kickPushDispatch();
+    return {};
+  },
+
   /**
    * POST /api/financial/pay (contract v1.3 §8.5). ONE transaction:
    * studentCode (404, v1.5) → Pro plan of a linked parent (403) → blocks (403) →

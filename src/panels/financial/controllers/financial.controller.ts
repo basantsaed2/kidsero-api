@@ -62,6 +62,12 @@ export const financialController = {
   }),
 
   // §8.5
+  scanBracelet: handler(async (req, res) => {
+    sendSuccess(res, await purchasesService.scan(getDepartment(req).organizationId, req.body));
+  }),
+  rejectBracelet: handler(async (req, res) => {
+    sendSuccess(res, await purchasesService.rejectBracelet(getDepartment(req).organizationId, req.body));
+  }),
   pay: handler(async (req, res) => {
     const d = getDepartment(req);
     sendCreated(res, await purchasesService.pay(d.actor, d.departmentId, d.organizationId, req.body, req.idempotency));

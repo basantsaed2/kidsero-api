@@ -23,6 +23,7 @@ import {
 } from "../../../src/services/notifications/parent-notifications";
 import { ParentTodayRun, parentsRepository } from "../../../src/modules/parents/parents.repository";
 import { formatHomeTrip, parentsService } from "../../../src/modules/parents/parents.service";
+import { parentSignupSchema } from "../../../src/modules/parents/parents.schema";
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -279,59 +280,30 @@ describe("Parent app service", () => {
     authRepository.findParentByPhone = origFindParentByPhone;
   });
 
-  it("signup: unknown code → 400 with errors[].field = studentCodes", async () => {
-    parentsRepository.findStudentsByCodes = (async () => [
-      { id: "s1", studentCode: "STU-0001" },
-    ]) as unknown as typeof parentsRepository.findStudentsByCodes;
-
-    await assert.rejects(
-      () =>
-        parentsService.signup({
-          name: "Hassan",
-          phone: "+20100",
-          password: "123456",
-          studentCodes: ["STU-0001", "STU-9999"],
-        }),
-      (err: unknown) =>
-        err instanceof BadRequestError &&
-        (err.errors ?? []).some((e) => e.field === "studentCodes")
-    );
-  });
-
   it("signup: duplicate phone among parents → 409", async () => {
-    parentsRepository.findStudentsByCodes = (async () => [
-      { id: "s1", studentCode: "STU-0001" },
-    ]) as unknown as typeof parentsRepository.findStudentsByCodes;
     parentsRepository.findByPhone = (async () => ({ id: "par-other" })) as unknown as typeof parentsRepository.findByPhone;
 
     await assert.rejects(
       () =>
-        parentsService.signup({ name: "H", phone: "+20100", password: "123456", studentCodes: ["STU-0001"] }),
+        parentsService.signup({ name: "H", phone: "+20100", password: "123456" }),
       (err: unknown) => err instanceof ConflictError && err.statusCode === 409
     );
   });
 
-  it("signup: creates the parent with the children (deduplicated) and returns the login shape", async () => {
-    parentsRepository.findStudentsByCodes = (async () => [
-      { id: "s1", studentCode: "STU-0001" },
-      { id: "s2", studentCode: "STU-0002" },
-    ]) as unknown as typeof parentsRepository.findStudentsByCodes;
+  it("signup: creates the parent without children and returns the login shape", async () => {
     parentsRepository.findByPhone = (async () => null) as unknown as typeof parentsRepository.findByPhone;
-    let createdWith: { studentIds: string[]; password: string } | undefined;
-    parentsRepository.createWithChildren = (async (data: { studentIds: string[]; password: string; name: string; phone: string }) => {
+    let createdWith: Record<string, unknown> = {};
+    parentsRepository.create = (async (data: Record<string, unknown>) => {
       createdWith = data;
       return { id: "par-1", name: data.name, phone: data.phone, image: null, password: data.password, createdAt: new Date(), updatedAt: new Date() };
-    }) as unknown as typeof parentsRepository.createWithChildren;
+    }) as unknown as typeof parentsRepository.create;
 
-    const out = await parentsService.signup({
-      name: "Hassan",
-      phone: "+20100",
-      password: "123456",
-      studentCodes: ["STU-0001", "STU-0002", "STU-0001"],
-    });
+    // The keys of an older app are ignored: nothing is linked at signup.
+    const body = parentSignupSchema.parse({ name: "Hassan", phone: "+20100", password: "123456", studentCodes: ["STU-0001"] });
+    const out = await parentsService.signup(body);
 
-    assert.deepEqual(createdWith?.studentIds, ["s1", "s2"]);
-    assert.notEqual(createdWith?.password, "123456");
+    assert.deepEqual(Object.keys(createdWith).sort(), ["alternativePhone", "device", "name", "password", "phone"]);
+    assert.notEqual(createdWith.password, "123456");
     assert.deepEqual(out.user, { id: "par-1", name: "Hassan", phone: "+20100", image: null });
     const decoded = jwt.verify(out.token, env.JWT_SECRET) as { panel: string; sub: string; organizationId?: string };
     assert.equal(decoded.panel, "parent");
@@ -364,26 +336,6 @@ describe("Parent app service", () => {
 
     const ok = await authService.loginParent({ phone: "+20100", password: "right-pass" });
     assert.deepEqual(ok.user, { id: "par-1", name: "H", phone: "+20100", image: null });
-  });
-
-  it("POST /children: 409 when a code is already linked to this parent", async () => {
-    parentsRepository.findStudentsByCodes = (async () => [
-      { id: "s1", studentCode: "STU-0001" },
-    ]) as unknown as typeof parentsRepository.findStudentsByCodes;
-    parentsRepository.findLinkedStudentIds = (async () => [{ studentId: "s1" }]) as unknown as typeof parentsRepository.findLinkedStudentIds;
-
-    await assert.rejects(
-      () => parentsService.addChildren("par-1", { studentCodes: ["STU-0001"] }),
-      (err: unknown) => err instanceof ConflictError
-    );
-  });
-
-  it("POST /children: 400 for an unknown code", async () => {
-    parentsRepository.findStudentsByCodes = (async () => []) as unknown as typeof parentsRepository.findStudentsByCodes;
-    await assert.rejects(
-      () => parentsService.addChildren("par-1", { studentCodes: ["NOPE"] }),
-      (err: unknown) => err instanceof BadRequestError
-    );
   });
 
   it("DELETE /children/{studentId}: 404 when not linked to this parent", async () => {

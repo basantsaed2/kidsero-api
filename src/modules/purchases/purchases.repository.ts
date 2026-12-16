@@ -4,7 +4,7 @@ import { forDepartment, prisma } from "../../prisma/client";
 type Tx = Prisma.TransactionClient;
 
 export const purchaseInclude = {
-  student: { select: { id: true, name: true, studentCode: true } },
+  student: { select: { id: true, name: true, studentCode: true, studentImage: true } },
   department: { select: { id: true, name: true, nameAr: true } },
   items: { orderBy: { position: "asc" } },
 } satisfies Prisma.PurchaseInclude;
@@ -29,10 +29,10 @@ export const purchasesRepository = {
   },
 
   /** The student with this studentCode (v1.5 §14A.2), only when the student is in `organizationId`. */
-  findStudentByCode(tx: Tx, studentCode: string, organizationId: string) {
+  findStudentByCode(tx: Tx | typeof prisma, studentCode: string, organizationId: string) {
     return tx.student.findFirst({
       where: { studentCode, organizationId },
-      select: { id: true, name: true, studentCode: true, walletBalance: true, dailyPurchaseLimit: true },
+      select: { id: true, name: true, studentCode: true, studentImage: true, walletBalance: true, dailyPurchaseLimit: true },
     });
   },
 

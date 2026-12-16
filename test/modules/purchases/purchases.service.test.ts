@@ -2,8 +2,9 @@ import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../../../src/core/errors/app-error";
 import { purchasesService, STUDENT_CODE_NOT_FOUND_MESSAGE } from "../../../src/modules/purchases/purchases.service";
-import { paySchema } from "../../../src/modules/purchases/purchases.schema";
+import { braceletSchema, paySchema } from "../../../src/modules/purchases/purchases.schema";
 import { reconcile } from "../../../src/modules/ledger/reconcile";
+import { fileStorage } from "../../../src/core/utils/file-storage";
 import { prisma } from "../../../src/prisma/client";
 import { FakeFinanceDb } from "../../helpers/fake-finance-db";
 import { money, seedFinance } from "../../helpers/finance-seed";
@@ -32,7 +33,8 @@ describe("Bracelet payment by studentCode (contract v1.3 §8.5, v1.5 §14A.2)", 
     // 3 × 10.10 + 7.25 = 37.55 exactly (no float drift)
     assert.equal(out.total, 37.55);
     assert.equal(out.studentWalletBalance, 12.45);
-    assert.deepEqual(out.student, { id: "s1", name: "Ahmed", studentCode: "STU-0001" });
+    assert.equal(out.status, "accepted");
+    assert.deepEqual(out.student, { id: "s1", name: "Ahmed", studentCode: "STU-0001", studentImage: null });
     assert.deepEqual(out.items[0], {
       productId: "pJuice",
       variationId: "vSmall",
@@ -84,6 +86,49 @@ describe("Bracelet payment by studentCode (contract v1.3 §8.5, v1.5 §14A.2)", 
     const out = await purchasesService.pay({ panel: "financial", id: "dIn" }, "dIn", "oA", body);
     assert.equal(out.student.id, "s1");
     assert.equal(out.student.studentCode, "STU-0001");
+  });
+
+  it("scan: the bracelet owner with the photo; nothing is charged or stored", async () => {
+    student("s1").studentImage = "students/s1.jpg";
+    const out = await purchasesService.scan("oA", braceletSchema.parse({ studentCode: " STU-0001 " }));
+    assert.deepEqual(out, {
+      student: { id: "s1", name: "Ahmed", studentCode: "STU-0001", studentImage: fileStorage.getPublicUrl("students/s1.jpg") },
+    });
+    assert.equal(money(student("s1").walletBalance), "50.00");
+    assert.equal(db.t("Purchase").length, 0);
+    assert.equal(braceletSchema.safeParse({ studentCode: "STU-0001", items: [] }).success, false);
+  });
+
+  it("scan: 404 for an unknown code or another organization; 403 without a Pro plan", async () => {
+    for (const studentCode of ["STU-9404", "STU-0003"]) {
+      await assert.rejects(() => purchasesService.scan("oA", { studentCode }), NotFoundError);
+    }
+    await assert.rejects(
+      () => purchasesService.scan("oA", { studentCode: "STU-0002" }),
+      (e: unknown) => e instanceof ForbiddenError && e.message === "Pro plan required"
+    );
+  });
+
+  it("reject: every linked parent is notified (with a push per device); no money moves and no purchase is stored", async () => {
+    db.seed("ParentDevice", [{ parentId: "par1", token: "tok-1", platform: "android", language: "ar" }]);
+    assert.deepEqual(await purchasesService.rejectBracelet("oA", { studentCode: "STU-0001" }), {});
+    const rows = db.t("ParentNotification");
+    assert.deepEqual(rows.map((n) => n.parentId).sort(), ["par1", "par2"]);
+    for (const n of rows) {
+      assert.deepEqual([n.alertType, n.studentId, n.tripId, n.runId, n.pickupPointId, n.referenceId], ["braceletUsedByOther", "s1", null, null, null, null]);
+    }
+    assert.deepEqual(db.t("ParentPushDelivery").map((d) => d.parentId), ["par1"]);
+    assert.equal(money(student("s1").walletBalance), "50.00");
+    assert.equal(db.t("Purchase").length, 0);
+  });
+
+  it("reject: accepted without a linked parent or a Pro plan; 404 for another organization", async () => {
+    await purchasesService.rejectBracelet("oA", { studentCode: "STU-0002" });
+    assert.equal(db.t("ParentNotification").length, 1);
+    db.seed("Student", [{ id: "s9", organizationId: "oA", name: "Nobody", studentCode: "STU-0009" }]);
+    assert.deepEqual(await purchasesService.rejectBracelet("oA", { studentCode: "STU-0009" }), {});
+    assert.equal(db.t("ParentNotification").length, 1);
+    await assert.rejects(() => purchasesService.rejectBracelet("oA", { studentCode: "STU-0003" }), NotFoundError);
   });
 
   it("404 when the studentCode is unknown or the student is in another organization", async () => {

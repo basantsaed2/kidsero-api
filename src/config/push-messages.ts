@@ -20,7 +20,8 @@ export type VisibleAlertType =
   | "transferRequest"
   | "paymentApproved"
   | "paymentRejected"
-  | "schoolBusRequest";
+  | "schoolBusRequest"
+  | "braceletUsedByOther";
 
 export interface PushTextContext {
   child: string;
@@ -68,6 +69,10 @@ export const PUSH_MESSAGES: Record<
       title: () => "طلب حافلة المدرسة",
       body: ({ child, organization }) => `تريد ${organization} إضافة ${child} إلى حافلتها. افتح التطبيق للموافقة أو الرفض`,
     },
+    braceletUsedByOther: {
+      title: () => "تنبيه بخصوص الإسورة",
+      body: ({ child }) => `حاول شخص آخر استخدام إسورة ${child}. تم رفض العملية ولم يُخصم أي مبلغ`,
+    },
   },
   en: {
     driverComing: {
@@ -107,6 +112,10 @@ export const PUSH_MESSAGES: Record<
       title: () => "School bus request",
       body: ({ child, organization }) =>
         `${organization} wants to add ${child} to its bus. Open the app to accept or reject`,
+    },
+    braceletUsedByOther: {
+      title: () => "Bracelet alert",
+      body: ({ child }) => `Someone else tried to use ${child}'s bracelet. The sale was refused and no money was taken`,
     },
   },
 };

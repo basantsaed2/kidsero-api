@@ -302,6 +302,10 @@ Add them to the gateway form. A manual method rejects both (`400` on that field)
 
 ## 10. Excel template and file import
 
+> **Difference from the contract (§15).** The contract names `GET /{resource}/import-template` and the file
+> `{resource}-import-template.xlsx`. This API serves `GET /{resource}/template` and `{resource}-template.xlsx`. The
+> column order of pickup points and organizations also differs: compare a filled sheet with the downloaded template.
+
 On top of contract §15. For every resource that has `POST /{resource}/import`:
 
 1. `GET /{resource}/template` downloads `{resource}-template.xlsx` (binary, not the JSON envelope; send the bearer token and

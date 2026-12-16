@@ -3460,22 +3460,21 @@ const paths: JsonObject = {
   "/api/parents/signup": {
     post: {
       tags: ["Parent App / Auth"],
-      summary: "Parent sign up with one or more student codes",
+      summary: "Parent sign up (children are linked later with POST /children)",
       security: [],
       requestBody: jsonBody(
         {
           type: "object",
-          required: ["name", "phone", "password", "studentCodes"],
+          required: ["name", "phone", "password"],
           properties: {
             name: { type: "string" },
             phone: { type: "string", description: "Unique among parents; the only login" },
             alternativePhone: alternativePhoneProperty,
             password: { type: "string", minLength: 6 },
-            studentCodes: { type: "array", minItems: 1, items: { type: "string" } },
             ...parentDeviceAuthProperties,
           },
         },
-        { name: "Hassan", phone: "+201222222222", alternativePhone: "+201233333333", password: "123456", studentCodes: ["STU-0001"] }
+        { name: "Hassan", phone: "+201222222222", alternativePhone: "+201233333333", password: "123456" }
       ),
       responses: {
         ...createdResponse(
@@ -3606,16 +3605,26 @@ const paths: JsonObject = {
     },
     post: {
       tags: ["Parent App / Children"],
-      summary: "Link more children by student code",
+      summary: "Link children by student code, with a photo of each child",
+      description:
+        "Contract §4.5: the only way to link a child. Each photo (jpeg, jpg or png, at most 5 MB) becomes the student image, replaces the previous one, and is what POST /api/financial/pay/scan shows. Unknown or repeated code, or a missing photo → 400; already linked → 409. Nothing is linked when one child fails.",
       requestBody: jsonBody(
         {
           type: "object",
-          required: ["studentCodes"],
+          required: ["students"],
           properties: {
-            studentCodes: { type: "array", minItems: 1, items: { type: "string" } },
+            students: {
+              type: "array",
+              minItems: 1,
+              items: {
+                type: "object",
+                required: ["studentCode", "studentImage"],
+                properties: { studentCode: { type: "string" }, studentImage: ref("FileUpload") },
+              },
+            },
           },
         },
-        { studentCodes: ["STU-0003"] }
+        { students: [{ studentCode: "STU-0003", studentImage: { fileName: "mona.jpg", mimeType: "image/jpeg", base64: "..." } }] }
       ),
       responses: {
         ...okResponse(envelope({ type: "array", items: ref("ParentChild") }, [examples.parentChild])),
@@ -4421,9 +4430,9 @@ const paths: JsonObject = {
   // Extension (v1.4 decisions): manual payment decisions notify the parent.
   notif.properties.alertType = {
     type: "string",
-    enum: ["driverComing", "arrived", "stopUpdated", "absent", "arrivedHome", "transferRequest", "paymentApproved", "paymentRejected", "schoolBusRequest"],
+    enum: ["driverComing", "arrived", "stopUpdated", "absent", "arrivedHome", "transferRequest", "paymentApproved", "paymentRejected", "schoolBusRequest", "braceletUsedByOther"],
     description:
-      "paymentApproved / paymentRejected are an extension (x-extension, docs/CONTRACT_EXTENSIONS.md): studentId, studentName, tripId and pickupPointId are null and referenceId is the payment id (read the reject reason from GET /api/parents/payments/{referenceId}).",
+      "braceletUsedByOther (contract §8.5): the cashier refused the bracelet because the person was not the child; tripId, pickupPointId and referenceId are null. paymentApproved / paymentRejected are an extension (x-extension, docs/CONTRACT_EXTENSIONS.md): studentId, studentName, tripId and pickupPointId are null and referenceId is the payment id (read the reject reason from GET /api/parents/payments/{referenceId}).",
   };
   notif.properties.studentId = { type: "string", nullable: true, description: "null for paymentApproved / paymentRejected (extension)" };
   notif.properties.studentName = { type: "string", nullable: true, description: "null for paymentApproved / paymentRejected (extension)" };
@@ -4836,10 +4845,19 @@ const paths: JsonObject = {
   schemas.PurchaseItem = { type: "object", required: Object.keys(itemProps), properties: itemProps };
   schemas.PayResult = {
     type: "object",
-    required: ["id", "student", "items", "total", "studentWalletBalance", "createdAt"],
+    required: ["id", "status", "student", "items", "total", "studentWalletBalance", "createdAt"],
     properties: {
       id: { type: "string" },
-      student: { type: "object", properties: { id: { type: "string" }, name: { type: "string" }, studentCode: { type: "string" } } },
+      status: { type: "string", enum: ["accepted"] },
+      student: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          name: { type: "string" },
+          studentCode: { type: "string" },
+          studentImage: { type: "string", format: "uri", nullable: true, description: "The photo to compare with the child" },
+        },
+      },
       items: {
         type: "array",
         items: { allOf: [ref("PurchaseItem"), { type: "object", properties: { productId: { type: "string" }, variationId: { type: "string" } } }] },
@@ -4966,9 +4984,16 @@ const paths: JsonObject = {
     unitPrice: 12.5,
     lineTotal: 25,
   };
+  const braceletBody: JsonObject = {
+    type: "object",
+    additionalProperties: false,
+    required: ["studentCode"],
+    properties: { studentCode: { type: "string", maxLength: 191 } },
+  };
   const payExample = {
     id: "pu1",
-    student: { id: "s1", name: "Ahmed", studentCode: "STU-0001" },
+    status: "accepted",
+    student: { id: "s1", name: "Ahmed", studentCode: "STU-0001", studentImage: "https://cdn.kidsero.com/uploads/students/s1.jpg" },
     items: [{ productId: "p1", variationId: "v1", ...itemExample }],
     total: 25,
     studentWalletBalance: 75.25,
@@ -5229,6 +5254,34 @@ const paths: JsonObject = {
         queryParam("isActive", { type: "string", enum: ["true", "false"] }, "Filter by isActive"),
       ],
     }),
+    "/api/financial/pay/scan": {
+      post: {
+        tags: [ft("Pay")],
+        summary: "Show the child a bracelet belongs to, with the photo (no charge)",
+        description:
+          "Contract §8.5. First step of a sale: the cashier compares studentImage with the child, then calls POST /pay to charge or POST /pay/reject. Nothing is stored. 404 unknown code or another organization, 403 Pro plan required. Blocks, the daily limit and the balance need the items and are checked by POST /pay.",
+        requestBody: jsonBody(braceletBody, { studentCode: "STU-0001" }),
+        responses: {
+          ...okResponse(
+            envelope(
+              { type: "object", required: ["student"], properties: { student: (schemas.PayResult as { properties: JsonObject }).properties.student as JsonObject } },
+              { student: payExample.student }
+            )
+          ),
+          ...errorResponses([400, 401, 403, 404]),
+        },
+      },
+    },
+    "/api/financial/pay/reject": {
+      post: {
+        tags: [ft("Pay")],
+        summary: "Refuse a scanned bracelet: the person is not the child in the photo",
+        description:
+          "Contract §8.5. No charge and no purchase. Every linked parent gets a braceletUsedByOther notification (and push). Accepted also when no parent is linked. 404 unknown code or another organization.",
+        requestBody: jsonBody(braceletBody, { studentCode: "STU-0001" }),
+        responses: { ...okResponse(envelope({ type: "object" }, {})), ...errorResponses([400, 401, 403, 404]) },
+      },
+    },
     "/api/financial/pay": {
       post: {
         tags: [ft("Pay")],

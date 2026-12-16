@@ -45,16 +45,14 @@ export const parentsRepository = {
   },
 
   /**
-   * Creates the parent, links the children and (optionally) registers the
-   * device, all in one transaction. A device failure is logged and does not
-   * block the signup.
+   * Creates the parent and (optionally) registers the device in one
+   * transaction. A device failure is logged and does not block the signup.
    */
-  createWithChildren(data: {
+  create(data: {
     name: string;
     phone: string;
     alternativePhone: string | null;
     password: string;
-    studentIds: string[];
     device?: DeviceInput | null;
   }) {
     return prisma.$transaction(async (tx) => {
@@ -64,7 +62,6 @@ export const parentsRepository = {
           phone: data.phone,
           alternativePhone: data.alternativePhone,
           password: data.password,
-          children: { create: data.studentIds.map((studentId) => ({ studentId })) },
         },
       });
       if (data.device) {
@@ -88,9 +85,21 @@ export const parentsRepository = {
     });
   },
 
-  linkChildren(parentId: string, studentIds: string[]) {
-    return prisma.parentStudent.createMany({
-      data: studentIds.map((studentId) => ({ parentId, studentId })),
+  /**
+   * Links the children and stores the photo of each one, in one transaction.
+   * The student rows are locked first, so two parents sending a photo at the
+   * same time replace each other's in turn. Returns the replaced photos.
+   */
+  linkChildren(parentId: string, children: Array<{ studentId: string; image: string }>): Promise<string[]> {
+    const ids = children.map((c) => c.studentId);
+    return prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM students WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
+      const before = await tx.student.findMany({ where: { id: { in: ids } }, select: { studentImage: true } });
+      await tx.parentStudent.createMany({ data: ids.map((studentId) => ({ parentId, studentId })) });
+      for (const c of children) {
+        await tx.student.update({ where: { id: c.studentId }, data: { studentImage: c.image } });
+      }
+      return before.flatMap((s) => (s.studentImage ? [s.studentImage] : []));
     });
   },
 
