@@ -57,6 +57,7 @@ enum ParentAlertType {
   transferRequest
   paymentApproved
   paymentRejected
+  schoolBusRequest
 }
 
 enum DriverType {
@@ -183,4 +184,44 @@ enum DepartmentTransactionType {
 enum PurchaseStatus {
   accepted
   rejected
+}
+
+// ── Contract v1.7: Aboneh ───────────────────────────────────────────────────
+
+/// How an Aboneh organization pays Kidsero (§19).
+enum AbonehBillingModel {
+  fixed
+  percentage
+}
+
+enum AbonehFixedPeriod {
+  monthly
+  annual
+}
+
+enum AbonehSubscriptionStatus {
+  pending
+  accepted
+  rejected
+  canceled
+}
+
+enum RideOfferStatus {
+  open
+  accepted
+  closed
+}
+
+enum RideOfferReplyStatus {
+  pending
+  accepted
+  declined
+  rejected
+}
+
+enum SchoolBusRequestStatus {
+  pending
+  accepted
+  rejected
+  canceled
 }

@@ -288,3 +288,39 @@ Add them to the gateway form. A manual method rejects both (`400` on that field)
   screen so the admin knows whether the inquiry runs.
 - Every Paymob setting now comes from the payment method; nothing is configured in the server environment except
   the encryption key. A change on the screen applies to the next payment immediately.
+
+## 9. Aboneh extensions (contract v1.7)
+
+- `GET /api/organization/ride-offers` (`page`, `limit`): open offers plus those this Aboneh answered, each with `myReply`
+  (or `null`). The child and the parent are not shown.
+- `GET /api/parents/ride-offers` (`page`, `limit`, `studentId`): the caller's offers with their replies.
+- `orgTypeCode` (`"aboneh"` or `null`) in the organization login user and `GET /api/organization/profile`: the dashboard
+  uses it to choose the Aboneh or the school screens.
+- A subscription object has `price`; its `trip` is `null` when it came from a ride offer.
+- Trip `students[]` items have `status` (`seated` or `pendingParent`), and a trip has `removedStudents`.
+- `POST /api/organization/drivers/{id}/wallet` accepts an optional `Idempotency-Key`.
+
+## 10. Excel template and file import
+
+On top of contract §15. For every resource that has `POST /{resource}/import`:
+
+1. `GET /{resource}/template` downloads `{resource}-template.xlsx` (binary, not the JSON envelope; send the bearer token and
+   save the response as a blob). Permission: the same `create` permission as the import. The lists are read at download time,
+   so download a new template after adding zones, roles, cities, and so on.
+   - Sheet `Data`: row 1 holds the column names (do not rename them), rows 2 to 501 are for the records. Dark headers are
+     required, grey ones are optional.
+   - List columns (`zoneId`, `roleId`, `vehicleTypeId`, `countryId`, `cityId`, `orgTypeId`, `planId`, `status`,
+     `orgCollectCash`) are dropdowns with names. In the organization sheet, the city list follows the chosen country.
+   - Sheet `Instructions`: every column in English and Arabic with its format and an example.
+2. `POST /{resource}/import` with `{ "file": { "fileName", "mimeType", "base64" } }` (.xlsx, at most 2 MB), or `{ "rows": [...] }`
+   as before. Send one of them, not both.
+   - A file that is not Excel, has wrong headers, no rows or more than 500 rows → `400`, and nothing is imported.
+   - Otherwise `200 { created, failed }` as in §15. For a file, each failed item also has `excelRow`, the row number in Excel.
+3. Show the failed rows, let the user correct them, and upload ONLY those rows: the created ones are already saved.
+
+JSON `rows` accept the same list values: an id, the label of the template, or the name in English or Arabic. A name that
+fits several records fails its row.
+
+## 11. Alternative phone in the super admin parent list
+
+`GET /api/superadmin/parents` items also return `alternativePhone` (string or `null`), next to `phone`. `search` still matches only the name and `phone`.

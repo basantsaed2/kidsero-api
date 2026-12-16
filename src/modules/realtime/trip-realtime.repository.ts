@@ -1,4 +1,5 @@
 import { prisma } from "../../prisma/client";
+import { riderOfOrganizationWhere } from "../aboneh/aboneh-membership";
 import { activeSubscriptionWhere } from "../subscriptions/subscriptions.repository";
 
 /**
@@ -50,7 +51,7 @@ export const tripRealtimeRepository = {
         ...activeSubscriptionWhere(today),
         includesTracking: true,
         parent: {
-          children: { some: { student: { organizationId, tripStudents: { some: { tripId } } } } },
+          children: { some: { student: { ...riderOfOrganizationWhere(organizationId), tripStudents: { some: { tripId } } } } },
         },
       },
       select: { parentId: true },

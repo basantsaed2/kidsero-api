@@ -25,6 +25,9 @@ export interface Phase2Tables {
   devices: Row[];
   deliveries: Row[];
   transfers: Row[];
+  /** v1.7 rows canceled together with a placement change. */
+  schoolBusRequests: Row[];
+  abonehSubscriptions: Row[];
 }
 
 const MODELS = [
@@ -38,6 +41,8 @@ const MODELS = [
   "parentPushDelivery",
   "student",
   "studentTransferRequest",
+  "schoolBusRequest",
+  "abonehSubscription",
   "organization",
   "zone",
   "$transaction",
@@ -69,6 +74,8 @@ export class FakePhase2Db {
     devices: [],
     deliveries: [],
     transfers: [],
+    schoolBusRequests: [],
+    abonehSubscriptions: [],
   };
   private queue: Promise<unknown> = Promise.resolve();
   private originals: Record<string, PropertyDescriptor | undefined> = {};
@@ -80,6 +87,19 @@ export class FakePhase2Db {
   }
   private org(id: string | null) {
     return id ? this.t.organizations.find((o) => o.id === id) : undefined;
+  }
+  /** `student` filter: a plain organizationId, or the v1.7 OR (placed in it, or subscribed to it). */
+  private studentMatch(id: string, w: any): boolean {
+    const s = this.student(id);
+    if (!s) return false;
+    if (w.OR) return w.OR.some((o: any) => this.studentMatch(id, o));
+    const sub = w.abonehSubscriptions?.some;
+    if (sub) {
+      return this.t.abonehSubscriptions.some(
+        (a) => a.studentId === id && a.organizationId === sub.organizationId && a.status === sub.status
+      );
+    }
+    return s.organizationId === w.organizationId;
   }
   private transferView(tr: Row) {
     const s = this.student(tr.studentId)!;
@@ -130,7 +150,7 @@ export class FakePhase2Db {
               (ts) =>
                 ts.tripId === w.tripId &&
                 (w.pickupPointId === undefined || ts.pickupPointId === w.pickupPointId) &&
-                (!w.student || this.student(ts.studentId)?.organizationId === w.student.organizationId)
+                (!w.student || this.studentMatch(ts.studentId, w.student))
             )
             .map((ts) => ({ ...ts, student: { name: this.student(ts.studentId)!.name } }))
             .sort((a, b) => a.student.name.localeCompare(b.student.name)),
@@ -212,7 +232,7 @@ export class FakePhase2Db {
           t.parentStudents.filter(
             (l) =>
               inList(l.studentId, w.studentId) &&
-              (!w.student || this.student(l.studentId)?.organizationId === w.student.organizationId)
+              (!w.student || this.studentMatch(l.studentId, w.student))
           ),
       },
       parentNotification: {
@@ -276,6 +296,25 @@ export class FakePhase2Db {
           const tr = t.transfers.find((x) => x.id === w.id)!;
           Object.assign(tr, data);
           return tr;
+        },
+      },
+      schoolBusRequest: {
+        updateMany: async ({ where: w, data }: any) => {
+          const rows = t.schoolBusRequests.filter(
+            (r) =>
+              r.studentId === w.studentId &&
+              r.status === w.status &&
+              t.trips.find((x) => x.id === r.tripId)?.organizationId === w.trip.organizationId
+          );
+          rows.forEach((r) => Object.assign(r, data));
+          return { count: rows.length };
+        },
+      },
+      abonehSubscription: {
+        updateMany: async ({ where: w, data }: any) => {
+          const rows = t.abonehSubscriptions.filter((a) => a.studentId === w.studentId && a.status === w.status);
+          rows.forEach((a) => Object.assign(a, data));
+          return { count: rows.length };
         },
       },
       organization: {

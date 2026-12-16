@@ -27,6 +27,8 @@ model City {
 
 model OrganizationType {
   id            String         @id @default(uuid())
+  /// Built-in types only (contract v1.7: "aboneh"); null for a normal type.
+  code          String?        @unique @db.VarChar(32)
   name          String
   nameAr        String         @map("name_ar")
   createdAt     DateTime       @default(now()) @map("created_at")

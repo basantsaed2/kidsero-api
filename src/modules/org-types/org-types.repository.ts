@@ -18,7 +18,7 @@ export const orgTypesRepository = {
         skip: opts.skip,
         take: opts.take,
         orderBy: { createdAt: "desc" },
-        select: { id: true, name: true, nameAr: true },
+        select: { id: true, code: true, name: true, nameAr: true },
       }),
       prisma.organizationType.count({ where }),
     ]);
@@ -29,14 +29,14 @@ export const orgTypesRepository = {
   findById(id: string) {
     return prisma.organizationType.findUnique({
       where: { id },
-      select: { id: true, name: true, nameAr: true },
+      select: { id: true, code: true, name: true, nameAr: true },
     });
   },
 
   create(data: CreateOrgTypeInput) {
     return prisma.organizationType.create({
       data,
-      select: { id: true, name: true, nameAr: true },
+      select: { id: true, code: true, name: true, nameAr: true },
     });
   },
 
@@ -44,7 +44,7 @@ export const orgTypesRepository = {
     return prisma.organizationType.update({
       where: { id },
       data: pickDefined(data) as Parameters<typeof prisma.organizationType.update>[0]["data"],
-      select: { id: true, name: true, nameAr: true },
+      select: { id: true, code: true, name: true, nameAr: true },
     });
   },
 

@@ -1,19 +1,21 @@
 model Vehicle {
-  id                String       @id @default(uuid())
-  organizationId    String       @map("organization_id")
-  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  busNum            String       @map("bus_num")
-  plateNum          String       @map("plate_num")
-  maxSeats          Int          @map("max_seats")
+  id                  String               @id @default(uuid())
+  organizationId      String               @map("organization_id")
+  organization        Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  busNum              String               @map("bus_num")
+  plateNum            String               @map("plate_num")
+  maxSeats            Int                  @map("max_seats")
   /// Null only for a vehicle created by an import (contract v1.6 §15) until it is edited.
-  licenseImage      String?      @map("license_image")
-  licenseExpiryDate String       @map("license_expiry_date")
-  vehicleTypeId     String       @map("vehicle_type_id")
-  vehicleType       VehicleType  @relation(fields: [vehicleTypeId], references: [id], onDelete: Restrict)
-  busImage          String?      @map("bus_image")
-  createdAt         DateTime     @default(now()) @map("created_at")
-  updatedAt         DateTime     @updatedAt @map("updated_at")
-  trips             Trip[]
+  licenseImage        String?              @map("license_image")
+  licenseExpiryDate   String               @map("license_expiry_date")
+  vehicleTypeId       String               @map("vehicle_type_id")
+  vehicleType         VehicleType          @relation(fields: [vehicleTypeId], references: [id], onDelete: Restrict)
+  busImage            String?              @map("bus_image")
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
+  trips               Trip[]
+  abonehSubscriptions AbonehSubscription[]
+  rideOfferReplies    RideOfferReply[]
 
   @@unique([organizationId, plateNum])
   @@index([organizationId])
@@ -34,13 +36,18 @@ model Driver {
   licenseImage      String?      @map("license_image")
   driverImage       String?      @map("driver_image")
   nationalIdImage   String?      @map("national_id_image")
+  /// Contract v1.7 §20: revenue added by an Aboneh organization.
+  walletBalance     Decimal      @default(0) @map("wallet_balance") @db.Decimal(12, 2)
   createdAt         DateTime     @default(now()) @map("created_at")
   updatedAt         DateTime     @updatedAt @map("updated_at")
 
-  driverTrips      Trip[]    @relation("TripDriver")
-  coordinatorTrips Trip[]    @relation("TripCoordinator")
-  driverRuns       TripRun[] @relation("RunDriver")
-  coordinatorRuns  TripRun[] @relation("RunCoordinator")
+  driverTrips         Trip[]                    @relation("TripDriver")
+  coordinatorTrips    Trip[]                    @relation("TripCoordinator")
+  driverRuns          TripRun[]                 @relation("RunDriver")
+  coordinatorRuns     TripRun[]                 @relation("RunCoordinator")
+  walletTransactions  DriverWalletTransaction[]
+  abonehSubscriptions AbonehSubscription[]
+  rideOfferReplies    RideOfferReply[]
 
   @@index([organizationId])
   @@index([organizationId, type])

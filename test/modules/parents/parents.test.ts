@@ -137,11 +137,17 @@ describe("Parent notification rules (contract v2 §4.7)", () => {
       created.map((r) => `${r.parentId}|${r.studentId}|${r.alertType}|${r.pickupPointId}|${r.runId}|${r.tripId}`),
       ["A|s1|driverComing|p1|run-1|trip-1", "B|s1|driverComing|p1|run-1|trip-1"]
     );
-    // Only students with a pickup point, currently in this organization, with ≥1 linked parent.
+    // Only students with a pickup point, riding with this organization (placed or subscribed, v1.7), with ≥1 linked parent.
     assert.deepEqual(tripStudentWhere, {
       tripId: "trip-1",
       pickupPointId: { not: null },
-      student: { organizationId: "org-1", parentLinks: { some: {} } },
+      student: {
+        OR: [
+          { organizationId: "org-1" },
+          { abonehSubscriptions: { some: { organizationId: "org-1", status: "accepted" } } },
+        ],
+        parentLinks: { some: {} },
+      },
     });
   });
 

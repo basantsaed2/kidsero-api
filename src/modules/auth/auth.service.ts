@@ -2,7 +2,12 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt, { SignOptions } from "jsonwebtoken";
 import { env } from "../../config/env";
-import { ORGANIZATION_PERMISSIONS, PermissionAction } from "../../config/constants";
+import {
+  ABONEH_ORG_TYPE_CODE,
+  ABONEH_PERMISSIONS,
+  ORGANIZATION_PERMISSIONS,
+  PermissionAction,
+} from "../../config/constants";
 import { ForbiddenError, UnauthorizedError } from "../../core/errors/app-error";
 import { publishRealtime } from "../../core/events/realtime-events";
 import { fileStorage } from "../../core/utils/file-storage";
@@ -73,6 +78,9 @@ export const authService = {
         throw new ForbiddenError("Organization account is inactive");
       }
 
+      const orgTypeCode = org.orgType?.code ?? null;
+      const ownerPermissions = orgTypeCode === ABONEH_ORG_TYPE_CODE ? ABONEH_PERMISSIONS : ORGANIZATION_PERMISSIONS;
+
       const token = signToken({
         sub: org.id,
         panel: "organization",
@@ -85,7 +93,9 @@ export const authService = {
           email: org.email,
           username: org.name,
           logo: org.logo ? fileStorage.getPublicUrl(org.logo) : null,
-          permissions: ORGANIZATION_PERMISSIONS.map((p) => ({
+          // Which dashboard to show (contract v1.7 §20): "aboneh", or null for a school.
+          orgTypeCode,
+          permissions: ownerPermissions.map((p) => ({
             name: p.name,
             actions: [...p.actions],
           })),
@@ -126,6 +136,7 @@ export const authService = {
       user: {
         email: admin.email,
         username: admin.name,
+        orgTypeCode: admin.organization.orgType?.code ?? null,
         permissions,
         rolename: admin.role.name,
         rolenameAr: admin.role.nameAr ?? null,

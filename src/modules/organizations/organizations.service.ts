@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
 import { EntityStatus, Prisma } from "@prisma/client";
+import { ABONEH_ORG_TYPE_CODE } from "../../config/constants";
 import {
   BadRequestError,
   ConflictError,
@@ -38,7 +39,7 @@ function formatOrganization(
     collectDate: string | null;
     city: { name: string; nameAr: string };
     country: { name: string; nameAr: string };
-    orgType: { name: string; nameAr: string };
+    orgType: { name: string; nameAr: string; code?: string | null };
     plan: { name: string; nameAr: string } | null;
   },
   globalSettings: SettingsFallback | null
@@ -61,6 +62,8 @@ function formatOrganization(
     orgTypeId: org.orgTypeId,
     orgTypeName: org.orgType.name,
     orgTypeNameAr: org.orgType.nameAr,
+    // Contract v1.7: "aboneh" for an Aboneh organization, null for a school.
+    orgTypeCode: org.orgType.code ?? null,
     planId: org.planId ?? null,
     planName: org.plan?.name ?? null,
     planNameAr: org.plan?.nameAr ?? null,
@@ -72,7 +75,7 @@ function formatOrganization(
   };
 }
 
-async function validateOrgRelations(params: {
+export async function validateOrgRelations(params: {
   cityId: string;
   countryId: string;
   orgTypeId?: string | undefined;
@@ -97,6 +100,11 @@ async function validateOrgRelations(params: {
         { field: "orgTypeId", message: "Organization type not found" },
       ]);
     }
+    if (orgType.code === ABONEH_ORG_TYPE_CODE) {
+      throw new BadRequestError("Validation failed", [
+        { field: "orgTypeId", message: "Aboneh organizations are created on /aboneh" },
+      ]);
+    }
   }
 
   if (params.planId !== undefined && params.planId !== null) {
@@ -107,6 +115,13 @@ async function validateOrgRelations(params: {
       ]);
     }
   }
+}
+
+/** Super admin /organization/{id}: an Aboneh organization is not found here (§19). */
+async function findSchool(id: string) {
+  const org = await organizationsRepository.findById(id);
+  if (!org || org.orgType?.code === ABONEH_ORG_TYPE_CODE) throw new NotFoundError("Organization not found");
+  return org;
 }
 
 export const organizationsService = {
@@ -133,6 +148,12 @@ export const organizationsService = {
     );
   },
 
+  async getSchoolById(id: string) {
+    await findSchool(id);
+    return organizationsService.getById(id);
+  },
+
+  /** Any organization by its own id (also the dashboard profile). */
   async getById(id: string) {
     const [org, globalSettings] = await Promise.all([
       organizationsRepository.findById(id),
@@ -196,8 +217,7 @@ export const organizationsService = {
   },
 
   async update(id: string, input: UpdateOrganizationInput) {
-    const existing = await organizationsRepository.findById(id);
-    if (!existing) throw new NotFoundError("Organization not found");
+    const existing = await findSchool(id);
 
     if (input.email !== undefined && input.email !== existing.email) {
       if (await organizationsRepository.findEmailConflict(input.email, id)) {
@@ -262,8 +282,7 @@ export const organizationsService = {
   },
 
   async remove(id: string) {
-    const existing = await organizationsRepository.findById(id);
-    if (!existing) throw new NotFoundError("Organization not found");
+    const existing = await findSchool(id);
 
     if (await organizationsRepository.isInUse(id)) {
       throw new ConflictError("Organization has related records and cannot be deleted");

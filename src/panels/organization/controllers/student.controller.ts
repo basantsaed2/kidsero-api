@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from "express";
 import { TRANSFER_SENT_MESSAGE } from "../../../modules/transfers/transfers.service";
 import { UnauthorizedError } from "../../../core/errors/app-error";
+import { isAboneh } from "../../../core/middlewares/org-kind.middleware";
 import { sendCreated, sendSuccess } from "../../../core/utils/response";
 import { studentsService } from "../../../modules/students/students.service";
 
@@ -14,7 +15,7 @@ function getOrgId(req: Request): string {
 export const organizationStudentController = {
   async list(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const data = await studentsService.list(getOrgId(req), req.query);
+      const data = await studentsService.list(getOrgId(req), req.query, isAboneh(req));
       sendSuccess(res, data);
     } catch (err) {
       next(err);
@@ -46,7 +47,10 @@ export const organizationStudentController = {
 
   async getById(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const data = await studentsService.getById(getOrgId(req), req.params.id as string);
+      const id = req.params.id as string;
+      const data = isAboneh(req)
+        ? await studentsService.getSubscribedById(getOrgId(req), id)
+        : await studentsService.getById(getOrgId(req), id);
       sendSuccess(res, data);
     } catch (err) {
       next(err);

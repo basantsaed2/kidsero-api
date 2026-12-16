@@ -22,6 +22,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { ParentAlertType, Prisma } from "@prisma/client";
+import { riderOfOrganizationWhere } from "../../modules/aboneh/aboneh-membership";
 
 export type ParentNotificationEvent =
   | { kind: "start"; firstStop: { pickupPointId: string; order: number } }
@@ -81,7 +82,7 @@ export function planParentNotifications(
  * Creates the parent notifications for one trip event inside `tx`.
  *
  * Only students that (a) are on the trip with a pickupPointId that is a stop
- * of this run and (b) are currently in the trip's organization are notified,
+ * of this run and (b) currently ride with the trip's organization are notified,
  * once per linked parent. Each notification gets one pending push delivery
  * per device token of that parent (none when the parent has no device).
  */
@@ -103,7 +104,7 @@ export async function createParentNotifications(
       where: {
         tripId: params.tripId,
         pickupPointId: { not: null },
-        student: { organizationId: params.organizationId, parentLinks: { some: {} } },
+        student: { ...riderOfOrganizationWhere(params.organizationId), parentLinks: { some: {} } },
       },
       select: {
         studentId: true,
@@ -183,14 +184,14 @@ async function createPushDeliveries(
 /** One notification per linked parent of `studentId`. */
 export interface StudentNotificationInput {
   studentId: string;
-  alertType: Extract<ParentAlertType, "absent" | "arrivedHome" | "transferRequest">;
+  alertType: Extract<ParentAlertType, "absent" | "arrivedHome" | "transferRequest" | "schoolBusRequest">;
   /** trip_run id; null for a transfer. */
   runId: string | null;
   /** trip id; null for a transfer. */
   tripId: string | null;
   /** The child's stop; null for a transfer or a child without a stop. */
   pickupPointId: string | null;
-  /** Transfer request id for transferRequest, else null. */
+  /** Request id for transferRequest and schoolBusRequest, else null. */
   referenceId: string | null;
 }
 
@@ -209,7 +210,7 @@ export async function findLinkedParents(
   const links = await tx.parentStudent.findMany({
     where: {
       studentId: { in: [...new Set(studentIds)] },
-      ...(organizationId ? { student: { organizationId } } : {}),
+      ...(organizationId ? { student: riderOfOrganizationWhere(organizationId) } : {}),
     },
     select: { studentId: true, parentId: true },
     orderBy: { createdAt: "asc" },

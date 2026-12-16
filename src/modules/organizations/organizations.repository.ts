@@ -1,10 +1,11 @@
 import { EntityStatus, Prisma } from "@prisma/client";
 import { prisma } from "../../prisma/client";
+import { schoolOrganizationWhere } from "../aboneh/aboneh-membership";
 
 const orgInclude = {
   city: { select: { name: true, nameAr: true } },
   country: { select: { name: true, nameAr: true } },
-  orgType: { select: { name: true, nameAr: true } },
+  orgType: { select: { name: true, nameAr: true, code: true } },
   plan: { select: { name: true, nameAr: true } },
 } satisfies Prisma.OrganizationInclude;
 
@@ -17,7 +18,8 @@ export const organizationsRepository = {
     cityId?: string | undefined;
     orgTypeId?: string | undefined;
   }) {
-    const where: Record<string, unknown> = {};
+    // Contract v1.7 §19: Aboneh organizations are on /aboneh only.
+    const where: Record<string, unknown> = { ...schoolOrganizationWhere };
     if (opts.status) where.status = opts.status;
     if (opts.cityId) where.cityId = opts.cityId;
     if (opts.orgTypeId) where.orgTypeId = opts.orgTypeId;
@@ -78,7 +80,7 @@ export const organizationsRepository = {
   orgTypeExists(orgTypeId: string) {
     return prisma.organizationType.findUnique({
       where: { id: orgTypeId },
-      select: { id: true },
+      select: { id: true, code: true },
     });
   },
 

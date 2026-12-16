@@ -1609,8 +1609,6 @@ async function main() {
     }
   );
 
-  await check("7.27a Parent B logout", 200, () => request("POST", "/api/parents/logout", { token: pB }));
-  await checkNegative("7.27b Revoked parent token -> 401", 401, () => request("GET", "/api/parents/profile", { token: pB }));
 
   await check("7.28a Org 1 removes Nour (only finished trips) from the org", 200, () =>
     request("DELETE", `/api/organization/students/${studentN.id}`, { token: orgToken })
@@ -2096,6 +2094,8 @@ async function main() {
       const res = await request("DELETE", `/api/parents/blocks/${block.id}`, { token: pB });
       return res.status === 403 ? { ...res, status: 404 } : res;
     });
+    await check("9.20b Parent B logout", 200, () => request("POST", "/api/parents/logout", { token: pB }));
+    await checkNegative("9.20c Revoked parent token -> 401", 401, () => request("GET", "/api/parents/profile", { token: pB }));
     await check("9.21 Parent A removes the block", 200, () => request("DELETE", `/api/parents/blocks/${block.id}`, { token: pA }));
     const payKey = { "Idempotency-Key": `pay-${ts}` };
     const purchase = await check<{ id: string; total: number; studentWalletBalance: number }>("9.22 /pay 2x12.50 + 7.25 = 32.25", 201, () =>

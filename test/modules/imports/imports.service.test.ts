@@ -4,18 +4,21 @@ import { Prisma } from "@prisma/client";
 import { ConflictError } from "../../../src/core/errors/app-error";
 import { driversService } from "../../../src/modules/drivers/drivers.service";
 import { importBodySchema, importRowSchemas } from "../../../src/modules/imports/imports.schema";
-import { importsService } from "../../../src/modules/imports/imports.service";
+import { importOptionsRepository } from "../../../src/modules/imports/imports.options";
+import { importRows } from "../../../src/modules/imports/imports.service";
 import { studentsService } from "../../../src/modules/students/students.service";
 import { vehiclesRepository } from "../../../src/modules/vehicles/vehicles.repository";
 
 /** Contract v1.6 §15. */
 describe("Import rows (contract v1.6 §15)", () => {
+  const findOptions = importOptionsRepository.find;
   const originals = { students: { ...studentsService }, drivers: { ...driversService }, vehicles: { ...vehiclesRepository } };
   let created: Array<Record<string, unknown>>;
   const row = (name: string, over: Record<string, unknown> = {}) => ({ name, grade: "3", classroom: "A", zoneId: "z1", parentNum: "+2012", ...over });
 
   beforeEach(() => {
     created = [];
+    importOptionsRepository.find = async () => [];
     studentsService.create = (async (orgId: string, input: Record<string, unknown>) => {
       if (input.name === "dup") throw new ConflictError("Phone already exists", [{ field: "phone", message: "Phone already exists" }]);
       if (input.name === "conflict") throw new ConflictError("Already there");
@@ -25,6 +28,7 @@ describe("Import rows (contract v1.6 §15)", () => {
     }) as unknown as typeof studentsService.create;
   });
   afterEach(() => {
+    importOptionsRepository.find = findOptions;
     Object.assign(studentsService, originals.students);
     Object.assign(driversService, originals.drivers);
     Object.assign(vehiclesRepository, originals.vehicles);
@@ -40,7 +44,7 @@ describe("Import rows (contract v1.6 §15)", () => {
   it("valid rows are saved, failed rows are reported by 1-based position and never stop the next ones", async () => {
     const noName: Record<string, unknown> = row("x");
     delete noName.name;
-    const out = await importsService.students("oA", [
+    const out = await importRows("students", "oA", [
       row("ok 1"),
       noName,
       row("dup"),
@@ -60,7 +64,7 @@ describe("Import rows (contract v1.6 §15)", () => {
   });
 
   it("blank cells count as missing; an unknown column fails its row (braceletNfcId is not a column)", async () => {
-    const out = await importsService.students("oA", [row("a", { grade: "  " }), row("b", { braceletNfcId: "NFC-1" }), row("c", { zoneId: null })]);
+    const out = await importRows("students", "oA", [row("a", { grade: "  " }), row("b", { braceletNfcId: "NFC-1" }), row("c", { zoneId: null })]);
     assert.equal(out.created, 0);
     assert.deepEqual(out.failed.map((f) => f.errors), [
       [{ field: "grade", message: "grade is required" }],
@@ -108,8 +112,8 @@ describe("Import rows (contract v1.6 §15)", () => {
     const types: string[] = [];
     driversService.create = (async (_o: string, type: string) => void types.push(type)) as unknown as typeof driversService.create;
     const person = { name: "Omar", phone: "+2010", password: "123456", nationalId: "29901010000000" };
-    assert.equal((await importsService.drivers("oA", [{ ...person, licenseExpiryDate: "2028-01-01" }])).created, 1);
-    assert.equal((await importsService.coordinators("oA", [person])).created, 1);
+    assert.equal((await importRows("drivers", "oA", [{ ...person, licenseExpiryDate: "2028-01-01" }])).created, 1);
+    assert.equal((await importRows("coordinators", "oA", [person])).created, 1);
     assert.deepEqual(types, ["driver", "coordinator"]);
   });
 
@@ -122,7 +126,7 @@ describe("Import rows (contract v1.6 §15)", () => {
       data = d;
       return { id: "v1", busImage: null, vehicleType: type, ...d };
     }) as unknown as typeof vehiclesRepository.create;
-    const out = await importsService.vehicles("oA", [
+    const out = await importRows("vehicles", "oA", [
       { busNum: "12", plateNum: "ABC 1", maxSeats: 20, licenseExpiryDate: "2028-01-01", vehicleTypeId: "vt1" },
     ]);
     assert.deepEqual(out, { created: 1, failed: [] });

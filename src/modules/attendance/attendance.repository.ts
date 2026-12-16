@@ -1,5 +1,6 @@
 import { AttendanceStatus, Prisma } from "@prisma/client";
 import { prisma } from "../../prisma/client";
+import { riderOfOrganizationWhere } from "../aboneh/aboneh-membership";
 
 export interface AttendanceWrite {
   studentId: string;
@@ -22,7 +23,7 @@ export const attendanceRepository = {
     });
   },
 
-  /** Students of the trip that are currently in its organization (optionally one stop). */
+  /** Students of the trip that currently ride with its organization (optionally one stop). */
   findTripStudents(
     tx: Prisma.TransactionClient,
     params: { tripId: string; organizationId: string; pickupPointId?: string }
@@ -31,7 +32,7 @@ export const attendanceRepository = {
       where: {
         tripId: params.tripId,
         ...(params.pickupPointId ? { pickupPointId: params.pickupPointId } : {}),
-        student: { organizationId: params.organizationId },
+        student: riderOfOrganizationWhere(params.organizationId),
       },
       select: { studentId: true, pickupPointId: true, student: { select: { name: true } } },
       orderBy: { student: { name: "asc" } },

@@ -4,7 +4,9 @@ import {
   ConflictError,
   NotFoundError,
 } from "../../core/errors/app-error";
+import { moneyToNumber, toDecimal } from "../../core/utils/money";
 import { buildPaginatedResult, parsePagination } from "../../core/utils/pagination";
+import { kickPushDispatch } from "../../services/notifications/push-dispatcher";
 import { addDays, enumerateDateRange, getTodayDate } from "./trip-dates";
 import { tripsRepository, TripWithRelations } from "./trips.repository";
 import { CreateTripInput, UpdateTripInput } from "./trips.schema";
@@ -106,7 +108,20 @@ export function deriveTripStatus(
   return latest?.status ?? "notStarted";
 }
 
+/** All the school ever learns about a refused request (contract v1.7 §23). */
+export const REMOVED_BY_PARENT_REASON = "The parent removed the student";
+
+/**
+ * price appears only on an Aboneh trip. A student waiting for a parent is listed
+ * with status pendingParent; removedStudents are those a parent took off the trip.
+ */
 function formatTrip(trip: TripWithRelations, today: string) {
+  const requests = trip.schoolBusRequests ?? [];
+  const pending = requests.filter((r) => r.status === "pending");
+  const onTrip = new Set([...trip.students.map((s) => s.student.id), ...pending.map((r) => r.student.id)]);
+  const removedIds = new Set(
+    requests.filter((r) => r.status === "rejected" && !onTrip.has(r.student.id)).map((r) => r.student.id)
+  );
   return {
     id: trip.id,
     rideName: trip.rideName,
@@ -122,9 +137,23 @@ function formatTrip(trip: TripWithRelations, today: string) {
     coordinator: trip.coordinator ?? null,
     vehicle: trip.vehicle,
     route: trip.route,
-    students: trip.students.map((s) => ({
-      ...s.student,
-      pickupPointId: s.pickupPointId ?? null,
+    ...(trip.price ? { price: moneyToNumber(trip.price) } : {}),
+    students: [
+      ...trip.students.map((s) => ({
+        ...s.student,
+        pickupPointId: s.pickupPointId ?? null,
+        status: "seated" as const,
+      })),
+      ...pending.map((r) => ({
+        ...r.student,
+        pickupPointId: r.pickupPointId ?? null,
+        status: "pendingParent" as const,
+      })),
+    ],
+    removedStudents: [...removedIds].map((studentId) => ({
+      studentId,
+      status: "removed" as const,
+      reason: REMOVED_BY_PARENT_REASON,
     })),
   };
 }
@@ -170,6 +199,8 @@ async function validateTripEntities(
     routeId?: string | undefined;
     effectiveRouteId?: string | undefined;
     students?: Array<{ studentId: string; pickupPointId?: string | null | undefined }> | undefined;
+    /** Aboneh students are checked against their subscriptions, inside the transaction. */
+    aboneh: boolean;
   }
 ) {
   if (params.driverId !== undefined) {
@@ -221,11 +252,13 @@ async function validateTripEntities(
       ]);
     }
 
-    const foundIds = await tripsRepository.findStudentsInOrg(organizationId, studentIds);
-    if (foundIds.length !== studentIds.length) {
-      throw new BadRequestError("Validation failed", [
-        { field: "students", message: "One or more students were not found in organization" },
-      ]);
+    if (!params.aboneh) {
+      const foundIds = await tripsRepository.findStudentsInOrg(organizationId, studentIds);
+      if (foundIds.length !== studentIds.length) {
+        throw new BadRequestError("Validation failed", [
+          { field: "students", message: "One or more students were not found in organization" },
+        ]);
+      }
     }
 
     const requestedPickupPointIds = params.students
@@ -243,6 +276,18 @@ async function validateTripEntities(
         }
       }
     }
+  }
+}
+
+/** Contract v1.7 §20: a school trip has no price; an Aboneh trip must have one. */
+function assertPrice(price: number | undefined, opts: { aboneh: boolean; required: boolean }) {
+  if (!opts.aboneh && price !== undefined) {
+    throw new BadRequestError("Validation failed", [
+      { field: "price", message: "price is not used on a school trip" },
+    ]);
+  }
+  if (opts.aboneh && opts.required && price === undefined) {
+    throw new BadRequestError("Validation failed", [{ field: "price", message: "price is required" }]);
   }
 }
 
@@ -301,7 +346,9 @@ export const tripsService = {
     return formatTrip(synced, today);
   },
 
-  async create(organizationId: string, input: CreateTripInput) {
+  /** `aboneh`: the caller is an Aboneh organization (contract v1.7 §20). */
+  async create(organizationId: string, input: CreateTripInput, aboneh = false) {
+    assertPrice(input.price, { aboneh, required: true });
     validateScheduleRules({
       frequency: input.frequency,
       repeatType: input.repeatType ?? null,
@@ -321,6 +368,7 @@ export const tripsService = {
       routeId: input.routeId,
       effectiveRouteId: input.routeId,
       students,
+      aboneh,
     });
 
     const today = getTodayDate();
@@ -347,7 +395,9 @@ export const tripsService = {
       routeId: input.routeId,
       students,
       runDates,
+      price: input.price === undefined ? null : toDecimal(input.price),
     });
+    if (students.length > 0) kickPushDispatch(); // a schoolBusRequest may have been created
 
     return formatTrip(created, today);
   },
@@ -365,7 +415,8 @@ export const tripsService = {
    *    changes apply only to `notStarted` runs; `inProgress`, `finished`, and
    *    `canceled` runs are never modified.
    */
-  async update(organizationId: string, id: string, input: UpdateTripInput) {
+  async update(organizationId: string, id: string, input: UpdateTripInput, aboneh = false) {
+    assertPrice(input.price, { aboneh, required: false });
     const existing = await tripsRepository.findById(organizationId, id);
     if (!existing) throw new NotFoundError("Trip not found");
 
@@ -436,6 +487,7 @@ export const tripsService = {
       routeId: input.routeId,
       effectiveRouteId: input.routeId ?? existing.route.id,
       students,
+      aboneh,
     });
 
     const today = getTodayDate();
@@ -485,6 +537,7 @@ export const tripsService = {
     if (input.coordinatorId !== undefined) tripData.coordinatorId = input.coordinatorId;
     if (input.vehicleId !== undefined) tripData.vehicleId = input.vehicleId;
     if (input.routeId !== undefined) tripData.routeId = input.routeId;
+    if (input.price !== undefined) tripData.price = toDecimal(input.price);
 
     const updated = await tripsRepository.updateScheduleAndRuns(organizationId, id, {
       tripData,
@@ -497,7 +550,9 @@ export const tripsService = {
       runDriverId: input.driverId ?? existing.driver.id,
       runCoordinatorId:
         input.coordinatorId !== undefined ? input.coordinatorId : (existing.coordinator?.id ?? null),
+      aboneh,
     });
+    if (students) kickPushDispatch(); // a schoolBusRequest may have been created
 
     return formatTrip(updated, today);
   },

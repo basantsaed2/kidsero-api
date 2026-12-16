@@ -1,28 +1,33 @@
 model Organization {
-  id             String           @id @default(uuid())
+  id             String              @id @default(uuid())
   name           String
-  nameAr         String           @map("name_ar")
-  email          String           @unique
+  nameAr         String              @map("name_ar")
+  email          String              @unique
   phone          String
   address        String
-  addressAr      String           @map("address_ar")
+  addressAr      String              @map("address_ar")
   password       String
   logo           String?
-  cityId         String           @map("city_id")
-  city           City             @relation(fields: [cityId], references: [id], onDelete: Restrict)
-  countryId      String           @map("country_id")
-  country        Country          @relation(fields: [countryId], references: [id], onDelete: Restrict)
-  orgTypeId      String           @map("org_type_id")
-  orgType        OrganizationType @relation(fields: [orgTypeId], references: [id], onDelete: Restrict)
-  planId         String?          @map("plan_id")
-  plan           Plan?            @relation(fields: [planId], references: [id], onDelete: SetNull)
-  orgCollectCash Boolean          @default(false) @map("org_collect_cash")
-  status         EntityStatus     @default(active)
-  cuttingDate    String?          @map("cutting_date")
-  dueDuration    Int?             @map("due_duration")
-  collectDate    String?          @map("collect_date")
-  createdAt      DateTime         @default(now()) @map("created_at")
-  updatedAt      DateTime         @updatedAt @map("updated_at")
+  cityId         String              @map("city_id")
+  city           City                @relation(fields: [cityId], references: [id], onDelete: Restrict)
+  countryId      String              @map("country_id")
+  country        Country             @relation(fields: [countryId], references: [id], onDelete: Restrict)
+  orgTypeId      String              @map("org_type_id")
+  orgType        OrganizationType    @relation(fields: [orgTypeId], references: [id], onDelete: Restrict)
+  planId         String?             @map("plan_id")
+  plan           Plan?               @relation(fields: [planId], references: [id], onDelete: SetNull)
+  orgCollectCash Boolean             @default(false) @map("org_collect_cash")
+  status         EntityStatus        @default(active)
+  cuttingDate    String?             @map("cutting_date")
+  dueDuration    Int?                @map("due_duration")
+  collectDate    String?             @map("collect_date")
+  /// Contract v1.7 §19: only for the aboneh organization type, null for a school.
+  billingModel   AbonehBillingModel? @map("billing_model")
+  fixedPeriod    AbonehFixedPeriod?  @map("fixed_period")
+  fixedAmount    Decimal?            @map("fixed_amount") @db.Decimal(12, 2)
+  percentage     Decimal?            @db.Decimal(5, 2)
+  createdAt      DateTime            @default(now()) @map("created_at")
+  updatedAt      DateTime            @updatedAt @map("updated_at")
 
   roles                Role[]
   admins               Admin[]
@@ -37,6 +42,8 @@ model Organization {
   tripRuns             TripRun[]
   invoices             Invoice[]
   financialDepartments FinancialDepartment[]
+  abonehSubscriptions  AbonehSubscription[]
+  rideOfferReplies     RideOfferReply[]
 
   @@index([cityId])
   @@index([countryId])

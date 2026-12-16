@@ -14,7 +14,7 @@ import { authService } from "../auth/auth.service";
 import { getTodayDate } from "../trips/trip-dates";
 import { prisma } from "../../prisma/client";
 import { registerParentDevice, removeParentDevice } from "./parent-devices";
-import { ParentTodayRun, parentsRepository } from "./parents.repository";
+import { ParentChildRow, ParentTodayRun, parentsRepository } from "./parents.repository";
 import {
   AddChildrenInput,
   deviceFromAuthInput,
@@ -112,6 +112,12 @@ export function formatHomeTrip(run: ParentTodayRun) {
   };
 }
 
+/** The organizations whose trips carry the child now: the school and any Aboneh (v1.7). */
+function rideOrganizationIds(child: ParentChildRow): string[] {
+  const aboneh = (child.abonehSubscriptions ?? []).map((s) => s.organizationId);
+  return [...new Set([...(child.organizationId ? [child.organizationId] : []), ...aboneh])];
+}
+
 export const parentsService = {
   /** POST /signup — creates the parent and links the children in one transaction. */
   async signup(input: ParentSignupInput) {
@@ -203,10 +209,11 @@ export const parentsService = {
     return Promise.all(
       children.map(async (c) => {
         let pickupPointId: string | null = null;
-        if (c.organizationId) {
-          await parentsRepository.ensureTodayRuns(c.organizationId, [c.id], today);
+        const organizationIds = rideOrganizationIds(c);
+        if (organizationIds.length > 0) {
+          await parentsRepository.ensureTodayRuns(organizationIds, [c.id], today);
           pickupPointId = await parentsRepository.findTodayPickupPointId(
-            c.organizationId,
+            organizationIds,
             c.id,
             today
           );
@@ -254,7 +261,7 @@ export const parentsService = {
     return {};
   },
 
-  /** GET /home — trips per child from the child's current organization, optionally filtered by `date`. */
+  /** GET /home — trips per child from the organizations the child rides with, optionally filtered by `date`. */
   async getHome(parentId: string, query?: { date?: string | undefined }) {
     const children = await parentsRepository.findChildren(parentId);
     const targetDate = query?.date;
@@ -263,10 +270,11 @@ export const parentsService = {
     const items = await Promise.all(
       children.map(async (c) => {
         let trips: ReturnType<typeof formatHomeTrip>[] = [];
-        if (c.organizationId) {
-          await parentsRepository.ensureTodayRuns(c.organizationId, [c.id], ensureDate);
+        const organizationIds = rideOrganizationIds(c);
+        if (organizationIds.length > 0) {
+          await parentsRepository.ensureTodayRuns(organizationIds, [c.id], ensureDate);
           const runs = await parentsRepository.findTodayRunsForStudent(
-            c.organizationId,
+            organizationIds,
             c.id,
             targetDate
           );

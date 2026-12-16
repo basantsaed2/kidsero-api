@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { positiveMoneySchema } from "../../core/utils/money";
 
 const isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
 const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -35,6 +36,8 @@ export const createTripSchema = z.object({
   vehicleId: z.string().trim().min(1, "vehicleId is required"),
   routeId: z.string().trim().min(1, "routeId is required"),
   students: z.array(tripStudentItemSchema).default([]),
+  // Contract v1.7 §20: required on an Aboneh trip, refused on a school trip (checked in the service).
+  price: positiveMoneySchema("price").optional(),
 });
 
 export const updateTripSchema = z.object({
@@ -51,6 +54,7 @@ export const updateTripSchema = z.object({
   vehicleId: z.string().trim().min(1, "vehicleId cannot be empty").optional(),
   routeId: z.string().trim().min(1, "routeId cannot be empty").optional(),
   students: z.array(tripStudentItemSchema).optional(),
+  price: positiveMoneySchema("price").optional(),
 });
 
 export type CreateTripInput = z.infer<typeof createTripSchema>;

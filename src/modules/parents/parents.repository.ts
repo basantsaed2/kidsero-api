@@ -18,6 +18,8 @@ const childSelect = {
   classroom: true,
   organizationId: true,
   organization: { select: { name: true, nameAr: true } },
+  // Contract v1.7: the Aboneh organizations the child also rides with.
+  abonehSubscriptions: { where: { status: "accepted" }, select: { organizationId: true } },
 } satisfies Prisma.StudentSelect;
 
 const pointNameSelect = {
@@ -109,6 +111,10 @@ export const parentsRepository = {
           where: { studentId, status: "pending" },
           data: { status: "canceled", decidedAt: new Date() },
         });
+        await tx.abonehSubscription.updateMany({
+          where: { studentId, status: "pending" },
+          data: { status: "canceled" },
+        });
       }
       return res.count;
     });
@@ -133,15 +139,15 @@ export const parentsRepository = {
   },
 
   /**
-   * Lazily creates today's run for unlimited-repeat trips of `organizationId`
+   * Lazily creates today's run for unlimited-repeat trips of `organizationIds`
    * that carry one of `studentIds` (same idempotent generation the driver app
    * does when it lists trips), so the parent home can show them.
    */
-  async ensureTodayRuns(organizationId: string, studentIds: string[], today: string) {
-    if (studentIds.length === 0) return;
+  async ensureTodayRuns(organizationIds: string[], studentIds: string[], today: string) {
+    if (studentIds.length === 0 || organizationIds.length === 0) return;
     const trips = await prisma.trip.findMany({
       where: {
-        organizationId,
+        organizationId: { in: organizationIds },
         isCanceled: false,
         frequency: "repeat",
         repeatType: "unlimited",
@@ -149,12 +155,12 @@ export const parentsRepository = {
         students: { some: { studentId: { in: studentIds } } },
         runs: { none: { date: today } },
       },
-      select: { id: true, driverId: true, coordinatorId: true },
+      select: { id: true, organizationId: true, driverId: true, coordinatorId: true },
     });
     if (trips.length === 0) return;
     await prisma.tripRun.createMany({
       data: trips.map((t) => ({
-        organizationId,
+        organizationId: t.organizationId,
         tripId: t.id,
         date: today,
         status: "notStarted" as const,
@@ -166,17 +172,18 @@ export const parentsRepository = {
   },
 
   /**
-   * Non-canceled runs of the child's CURRENT organization that carry the child.
+   * Non-canceled runs of the organizations the child currently rides with (the
+   * school and any Aboneh) that carry the child.
    * When `date` is provided, filters to that date (YYYY-MM-DD); otherwise returns all runs.
    * Includes the run snapshot and the route stops (used before the run starts).
    */
-  findTodayRunsForStudent(organizationId: string, studentId: string, date?: string) {
+  findTodayRunsForStudent(organizationIds: string[], studentId: string, date?: string) {
     return prisma.tripRun.findMany({
       where: {
-        organizationId,
+        organizationId: { in: organizationIds },
         ...(date ? { date } : {}),
         status: { not: "canceled" },
-        trip: { organizationId, isCanceled: false, students: { some: { studentId } } },
+        trip: { isCanceled: false, students: { some: { studentId } } },
       },
       orderBy: [{ date: "desc" }, { trip: { startTime: "asc" } }, { id: "asc" }],
       select: {
@@ -223,7 +230,7 @@ export const parentsRepository = {
 
   /** The child's stop on the first of today's trips (by start time), or null. */
   async findTodayPickupPointId(
-    organizationId: string,
+    organizationIds: string[],
     studentId: string,
     today: string
   ): Promise<string | null> {
@@ -231,7 +238,7 @@ export const parentsRepository = {
       where: {
         studentId,
         trip: {
-          organizationId,
+          organizationId: { in: organizationIds },
           isCanceled: false,
           runs: { some: { date: today, status: { not: "canceled" } } },
         },

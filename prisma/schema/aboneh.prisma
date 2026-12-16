@@ -1,0 +1,131 @@
+// ── Contract v1.7: Aboneh (private bus subscription) ────────────────────────
+
+/// A parent's subscription to an Aboneh organization (§20, §21, §22).
+/// tripId is set for a request to join a trip; null when the subscription was
+/// created by an accepted ride offer (then driverId / vehicleId come from the reply).
+/// price is the student payment, fixed when the parent asks (trip or reply price).
+/// platformFee is recorded on accept for a percentage organization, else null.
+model AbonehSubscription {
+  id             String                   @id @default(uuid())
+  organizationId String                   @map("organization_id")
+  organization   Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  studentId      String                   @map("student_id")
+  student        Student                  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  parentId       String                   @map("parent_id")
+  parent         Parent                   @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  tripId         String?                  @map("trip_id")
+  trip           Trip?                    @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  rideOfferId    String?                  @unique @map("ride_offer_id")
+  rideOffer      RideOffer?               @relation(fields: [rideOfferId], references: [id], onDelete: SetNull)
+  driverId       String?                  @map("driver_id")
+  driver         Driver?                  @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  vehicleId      String?                  @map("vehicle_id")
+  vehicle        Vehicle?                 @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  status         AbonehSubscriptionStatus @default(pending)
+  price          Decimal                  @db.Decimal(12, 2)
+  feePercentage  Decimal?                 @map("fee_percentage") @db.Decimal(5, 2)
+  platformFee    Decimal?                 @map("platform_fee") @db.Decimal(12, 2)
+  rejectReason   String?                  @map("reject_reason") @db.VarChar(500)
+  decidedAt      DateTime?                @map("decided_at")
+  createdAt      DateTime                 @default(now()) @map("created_at")
+  updatedAt      DateTime                 @updatedAt @map("updated_at")
+
+  @@index([organizationId, status, createdAt])
+  @@index([studentId, status])
+  @@index([parentId, createdAt])
+  @@index([tripId, status])
+  @@index([driverId])
+  @@index([vehicleId])
+  @@map("aboneh_subscriptions")
+}
+
+/// A ride the parent asks for (§22). It goes to every Aboneh organization.
+model RideOffer {
+  id                 String              @id @default(uuid())
+  parentId           String              @map("parent_id")
+  parent             Parent              @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  studentId          String              @map("student_id")
+  student            Student             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  pickupAddress      String              @map("pickup_address") @db.VarChar(500)
+  pickupLat          Float               @map("pickup_lat")
+  pickupLng          Float               @map("pickup_lng")
+  destinationAddress String              @map("destination_address") @db.VarChar(500)
+  destinationLat     Float               @map("destination_lat")
+  destinationLng     Float               @map("destination_lng")
+  suggestedPrice     Decimal             @map("suggested_price") @db.Decimal(12, 2)
+  date               String
+  time               String
+  /// closed is also computed on read when the date has passed.
+  status             RideOfferStatus     @default(open)
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+  replies            RideOfferReply[]
+  subscription       AbonehSubscription?
+
+  @@index([parentId, createdAt])
+  @@index([studentId])
+  @@index([status, date])
+  @@map("ride_offers")
+}
+
+/// One reply per organization per offer (§22).
+model RideOfferReply {
+  id             String               @id @default(uuid())
+  offerId        String               @map("offer_id")
+  offer          RideOffer            @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  organizationId String               @map("organization_id")
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  driverId       String?              @map("driver_id")
+  driver         Driver?              @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  vehicleId      String?              @map("vehicle_id")
+  vehicle        Vehicle?             @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  price          Decimal              @db.Decimal(12, 2)
+  note           String?              @db.VarChar(500)
+  status         RideOfferReplyStatus @default(pending)
+  createdAt      DateTime             @default(now()) @map("created_at")
+  updatedAt      DateTime             @updatedAt @map("updated_at")
+
+  @@unique([offerId, organizationId])
+  @@index([organizationId, createdAt])
+  @@index([driverId])
+  @@index([vehicleId])
+  @@map("ride_offer_replies")
+}
+
+/// A school put a student who is on Aboneh on a trip (§23). While it is pending
+/// the student is NOT in trip_students, so no seat, stop or attendance is affected.
+model SchoolBusRequest {
+  id                String                 @id @default(uuid())
+  tripId            String                 @map("trip_id")
+  trip              Trip                   @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  studentId         String                 @map("student_id")
+  student           Student                @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  pickupPointId     String?                @map("pickup_point_id")
+  pickupPoint       PickupPoint?           @relation(fields: [pickupPointId], references: [id], onDelete: SetNull)
+  status            SchoolBusRequestStatus @default(pending)
+  decidedByParentId String?                @map("decided_by_parent_id")
+  decidedByParent   Parent?                @relation(fields: [decidedByParentId], references: [id], onDelete: SetNull)
+  decidedAt         DateTime?              @map("decided_at")
+  createdAt         DateTime               @default(now()) @map("created_at")
+  updatedAt         DateTime               @updatedAt @map("updated_at")
+
+  @@index([tripId, status])
+  @@index([studentId, status])
+  @@index([pickupPointId])
+  @@index([decidedByParentId])
+  @@map("school_bus_requests")
+}
+
+/// Revenue an Aboneh organization added to one of its drivers (§20).
+/// drivers.wallet_balance is the sum of these rows.
+model DriverWalletTransaction {
+  id        String   @id @default(uuid())
+  driverId  String   @map("driver_id")
+  driver    Driver   @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  amount    Decimal  @db.Decimal(12, 2)
+  note      String?  @db.VarChar(500)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([driverId, createdAt])
+  @@map("driver_wallet_transactions")
+}

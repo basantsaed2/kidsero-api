@@ -29,6 +29,8 @@ export interface AuthenticatedUser {
   exp: number | undefined;
   isFullAccess: boolean;
   permissions: UserPermission[];
+  /** Organization panel only: "aboneh", or null for a school (contract v1.7). */
+  orgTypeCode?: string | null;
 }
 
 declare global {
@@ -92,6 +94,7 @@ export async function verifyAccessToken(token: string): Promise<AuthenticatedUse
   let isFullAccess = false;
   let permissions: UserPermission[] = [];
   let organizationId: string | null = decoded.organizationId ?? null;
+  let orgTypeCode: string | null = null;
 
   if (decoded.panel === "superadmin") {
     const admin = await prisma.admin.findFirst({
@@ -119,7 +122,7 @@ export async function verifyAccessToken(token: string): Promise<AuthenticatedUse
     if (decoded.sub === organizationId) {
       const org = await prisma.organization.findUnique({
         where: { id: organizationId },
-        select: { id: true, status: true },
+        select: { id: true, status: true, orgType: { select: { code: true } } },
       });
       if (!org) {
         throw new UnauthorizedError("Organization no longer exists");
@@ -128,11 +131,12 @@ export async function verifyAccessToken(token: string): Promise<AuthenticatedUse
         throw new UnauthorizedError("Organization account is inactive");
       }
       isFullAccess = true;
+      orgTypeCode = org.orgType?.code ?? null;
     } else {
       const admin = await prisma.admin.findFirst({
         where: { id: decoded.sub, organizationId },
         include: {
-          organization: { select: { status: true } },
+          organization: { select: { status: true, orgType: { select: { code: true } } } },
           role: {
             include: { permissions: true },
           },
@@ -144,6 +148,7 @@ export async function verifyAccessToken(token: string): Promise<AuthenticatedUse
       if (admin.organization?.status !== "active") {
         throw new UnauthorizedError("Organization account is inactive");
       }
+      orgTypeCode = admin.organization.orgType?.code ?? null;
       permissions = admin.role.permissions.map((p) => ({
         name: p.resource,
         actions: Array.isArray(p.actions) ? (p.actions as PermissionAction[]) : [],
@@ -201,5 +206,6 @@ export async function verifyAccessToken(token: string): Promise<AuthenticatedUse
     exp: decoded.exp,
     isFullAccess,
     permissions,
+    orgTypeCode,
   };
 }

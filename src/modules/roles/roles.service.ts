@@ -1,4 +1,5 @@
 import {
+  ABONEH_PERMISSIONS,
   ORGANIZATION_PERMISSIONS,
   PermissionAction,
   PermissionDefinition,
@@ -14,15 +15,17 @@ import { buildPaginatedResult, parsePagination } from "../../core/utils/paginati
 import { rolesRepository } from "./roles.repository";
 import { CreateRoleInput, RolePermissionInput, UpdateRoleInput } from "./roles.schema";
 
-function getAllowedPermissions(organizationId: string | null): readonly PermissionDefinition[] {
-  return organizationId === null ? SUPERADMIN_PERMISSIONS : ORGANIZATION_PERMISSIONS;
+function getAllowedPermissions(organizationId: string | null, aboneh = false): readonly PermissionDefinition[] {
+  if (organizationId === null) return SUPERADMIN_PERMISSIONS;
+  return aboneh ? ABONEH_PERMISSIONS : ORGANIZATION_PERMISSIONS;
 }
 
 function validatePermissionsForScope(
   organizationId: string | null,
-  permissions: RolePermissionInput[]
+  permissions: RolePermissionInput[],
+  aboneh: boolean
 ) {
-  const allowed = getAllowedPermissions(organizationId);
+  const allowed = getAllowedPermissions(organizationId, aboneh);
   const allowedMap = new Map<string, readonly PermissionAction[]>(
     allowed.map((p) => [p.name, p.actions])
   );
@@ -68,8 +71,8 @@ function formatRole(role: {
 }
 
 export const rolesService = {
-  getAssignablePermissions(organizationId: string | null) {
-    return getAllowedPermissions(organizationId).map((p) => ({
+  getAssignablePermissions(organizationId: string | null, aboneh = false) {
+    return getAllowedPermissions(organizationId, aboneh).map((p) => ({
       name: p.name,
       nameAr: p.nameAr,
       actions: [...p.actions],
@@ -95,8 +98,8 @@ export const rolesService = {
     return formatRole(role);
   },
 
-  async create(organizationId: string | null, input: CreateRoleInput) {
-    validatePermissionsForScope(organizationId, input.permissions);
+  async create(organizationId: string | null, input: CreateRoleInput, aboneh = false) {
+    validatePermissionsForScope(organizationId, input.permissions, aboneh);
 
     const existing = await rolesRepository.findByName(organizationId, input.name);
     if (existing) {
@@ -109,7 +112,7 @@ export const rolesService = {
     return formatRole(created);
   },
 
-  async update(organizationId: string | null, id: string, input: UpdateRoleInput) {
+  async update(organizationId: string | null, id: string, input: UpdateRoleInput, aboneh = false) {
     const existing = await rolesRepository.findById(organizationId, id);
     if (!existing) {
       throw new NotFoundError("Role not found");
@@ -126,7 +129,7 @@ export const rolesService = {
     }
 
     if (input.permissions !== undefined) {
-      validatePermissionsForScope(organizationId, input.permissions);
+      validatePermissionsForScope(organizationId, input.permissions, aboneh);
     }
 
     if (input.name !== undefined && input.name !== existing.name) {

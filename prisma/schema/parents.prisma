@@ -1,23 +1,26 @@
 // ── Parent mobile app (contract v2 Part 4) ──────────────────────────────────
 
 model Parent {
-  id               String                   @id @default(uuid())
-  name             String
-  phone            String                   @unique
+  id                       String                   @id @default(uuid())
+  name                     String
+  phone                    String                   @unique
   /// Contact only (contract v1.6 §16): never used to log in, not unique.
-  alternativePhone String?                  @map("alternative_phone")
-  password         String
-  image            String?
-  createdAt        DateTime                 @default(now()) @map("created_at")
-  updatedAt        DateTime                 @updatedAt @map("updated_at")
-  children         ParentStudent[]
-  notifications    ParentNotification[]
-  devices          ParentDevice[]
-  subscriptions    ParentSubscription[]
-  payments         Payment[]
-  decidedTransfers StudentTransferRequest[]
-  walletCharges    WalletTransaction[]
-  purchaseBlocks   PurchaseBlock[]
+  alternativePhone         String?                  @map("alternative_phone")
+  password                 String
+  image                    String?
+  createdAt                DateTime                 @default(now()) @map("created_at")
+  updatedAt                DateTime                 @updatedAt @map("updated_at")
+  children                 ParentStudent[]
+  notifications            ParentNotification[]
+  devices                  ParentDevice[]
+  subscriptions            ParentSubscription[]
+  payments                 Payment[]
+  decidedTransfers         StudentTransferRequest[]
+  walletCharges            WalletTransaction[]
+  purchaseBlocks           PurchaseBlock[]
+  abonehSubscriptions      AbonehSubscription[]
+  rideOffers               RideOffer[]
+  decidedSchoolBusRequests SchoolBusRequest[]
 
   @@map("parents")
 }

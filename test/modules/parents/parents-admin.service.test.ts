@@ -23,6 +23,7 @@ describe("Super admin GET /parents (contract v1.3 §5.2)", () => {
               id: "pr1",
               name: "Hassan",
               phone: "+201222222222",
+              alternativePhone: "+201233333333",
               image: null,
               children: [
                 { student: { id: "s1", name: "Ahmed", studentCode: "STU-0001", walletBalance: 50, organization: { name: "Future School", nameAr: "مدرسة المستقبل" } } },
@@ -42,7 +43,7 @@ describe("Super admin GET /parents (contract v1.3 §5.2)", () => {
                 },
               ],
             },
-            { id: "pr2", name: "Mona", phone: "+202", image: null, children: [], subscriptions: [] },
+            { id: "pr2", name: "Mona", phone: "+202", alternativePhone: null, image: null, children: [], subscriptions: [] },
           ];
         },
         count: async (args: Record<string, unknown>) => {
@@ -64,6 +65,7 @@ describe("Super admin GET /parents (contract v1.3 §5.2)", () => {
       id: "pr1",
       name: "Hassan",
       phone: "+201222222222",
+      alternativePhone: "+201233333333",
       image: null,
       wallet: { amount: 75.5 },
       children: [
@@ -82,6 +84,8 @@ describe("Super admin GET /parents (contract v1.3 §5.2)", () => {
       },
     });
     assert.equal(page.items[1]!.subscription, null);
+    assert.equal(page.items[1]!.alternativePhone, null);
+    assert.equal((findManyArgs!.select as Record<string, unknown>).alternativePhone, true);
     // Only the active subscription with the latest endDate is loaded.
     const subSelect = (findManyArgs!.select as Record<string, Record<string, unknown>>).subscriptions!;
     assert.deepEqual(subSelect.where, { status: "active", endDate: { gte: getTodayDate() } });

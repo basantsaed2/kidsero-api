@@ -3,7 +3,12 @@ import path from "node:path";
 import SwaggerParser from "@apidevtools/swagger-parser";
 import app from "../src/app";
 import { MAX_IMPORT_ROWS, importRowSchemas } from "../src/modules/imports/imports.schema";
+import { XLSX_MIME } from "../src/modules/imports/imports.workbook";
 import { z } from "zod";
+import { createAbonehSchema, updateAbonehSchema } from "../src/modules/aboneh/aboneh-organizations.schema";
+import { createAbonehSubscriptionSchema, rejectSubscriptionRequestSchema } from "../src/modules/aboneh/aboneh-subscriptions.schema";
+import { addDriverRevenueSchema } from "../src/modules/driver-wallets/driver-wallets.service";
+import { createRideOfferReplySchema, createRideOfferSchema } from "../src/modules/ride-offers/ride-offers.schema";
 
 const TINY_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -3686,7 +3691,7 @@ const paths: JsonObject = {
   const adminParentExample = {
     id: "pr1",
     name: "Hassan",
-    phone: "+201222222222",
+    phone: "+201222222222", alternativePhone: "+201233333333",
     image: null,
     wallet: { amount: 50 },
     children: [
@@ -3784,11 +3789,11 @@ const paths: JsonObject = {
   };
   schemas.AdminParent = {
     type: "object",
-    required: ["id", "name", "phone", "image", "wallet", "children", "subscription"],
+    required: ["id", "name", "phone", "alternativePhone", "image", "wallet", "children", "subscription"],
     properties: {
       id: { type: "string" },
       name: { type: "string" },
-      phone: { type: "string" },
+      phone: { type: "string" }, alternativePhone: { type: "string", nullable: true },
       image: { type: "string", nullable: true },
       wallet: {
         type: "object",
@@ -4406,7 +4411,7 @@ const paths: JsonObject = {
   // Extension (v1.4 decisions): manual payment decisions notify the parent.
   notif.properties.alertType = {
     type: "string",
-    enum: ["driverComing", "arrived", "stopUpdated", "absent", "arrivedHome", "transferRequest", "paymentApproved", "paymentRejected"],
+    enum: ["driverComing", "arrived", "stopUpdated", "absent", "arrivedHome", "transferRequest", "paymentApproved", "paymentRejected", "schoolBusRequest"],
     description:
       "paymentApproved / paymentRejected are an extension (x-extension, docs/CONTRACT_EXTENSIONS.md): studentId, studentName, tripId and pickupPointId are null and referenceId is the payment id (read the reject reason from GET /api/parents/payments/{referenceId}).",
   };
@@ -4415,7 +4420,7 @@ const paths: JsonObject = {
   notif.properties.referenceId = {
     type: "string",
     nullable: true,
-    description: "Transfer request id for transferRequest, payment id for paymentApproved / paymentRejected (extension), else null",
+    description: "Request id for transferRequest and schoolBusRequest, payment id for paymentApproved / paymentRejected (extension), else null",
   };
   (notif as Record<string, unknown>)["x-extension-values"] = ["paymentApproved", "paymentRejected"];
 
@@ -5594,7 +5599,8 @@ const paths: JsonObject = {
           type: "object",
           required: ["row", "errors"],
           properties: {
-            row: { type: "integer", minimum: 1, description: "Position in rows, starting at 1" },
+            row: { type: "integer", minimum: 1, description: "Position of the record, starting at 1 (blank sheet rows are not counted)" },
+            excelRow: { type: "integer", description: "Only for an uploaded file (extension): the row number shown in Excel" },
             errors: {
               type: "array",
               items: { type: "object", properties: { field: { type: "string" }, message: { type: "string" } } },
@@ -5610,7 +5616,6 @@ const paths: JsonObject = {
     ["/api/organization/coordinators", "Organization / Coordinators", "coordinators", "coordinators"],
     ["/api/organization/vehicles", "Organization / Vehicles", "vehicles", "vehicles"],
     ["/api/organization/pickup-points", "Organization / Pickup Points", "pickup_points", "pickupPoints"],
-    ["/api/organization/admins", "Organization / Admins", "admins", "admins"],
     ["/api/organization/admin", "Organization / Admins", "admins", "admins"],
     ["/api/superadmin/country", "Super Admin / Countries", "countries", "countries"],
     ["/api/superadmin/city", "Super Admin / Cities", "cities", "cities"],
@@ -5622,15 +5627,39 @@ const paths: JsonObject = {
   for (const [base, fallbackTag, permission, key] of targets) {
     const row = z.toJSONSchema(importRowSchemas[key], { io: "input", target: "openapi-3.0", unrepresentable: "any" }) as JsonObject;
     const listOp = (paths[base] as Record<string, JsonObject> | undefined)?.get;
+    (paths as JsonObject)[`${base}/template`] = {
+      get: {
+        tags: listOp?.tags ?? [fallbackTag],
+        summary: `Download the Excel template of the ${permission.replace("_", " ")} import`,
+        description: `Extension. Fill the Data sheet and send the file to ${base}/import. The columns are the import columns; list columns are dropdowns with the caller's current records. Permission: ${permission} create.`,
+        "x-extension": true,
+        responses: {
+          200: {
+            description: "Excel file (attachment)",
+            content: { [XLSX_MIME]: { schema: { type: "string", format: "binary" } } },
+          },
+          ...errorResponses([401, 403]),
+        },
+      },
+    };
     (paths as JsonObject)[`${base}/import`] = {
       post: {
         tags: listOp?.tags ?? [fallbackTag],
         summary: `Import ${permission.replace("_", " ")} from table rows (contract v1.6 §15)`,
-        description: `At most ${MAX_IMPORT_ROWS} rows. Each row follows the rules of the create endpoint and is saved on its own: a failed row never stops the others. Files are not imported. Blank cells count as missing; an unknown column fails its row. Permission: ${permission} create.`,
+        description: `At most ${MAX_IMPORT_ROWS} rows. Each row follows the rules of the create endpoint and is saved on its own: a failed row never stops the others. Files are not imported. Blank cells count as missing; an unknown column fails its row. Extension: send file (the filled template, .xlsx, at most 2 MB) instead of rows; a list column accepts the id or the name shown in the template. A wrong file or wrong headers → 400 and nothing is imported. Permission: ${permission} create.`,
         requestBody: jsonBody({
-          type: "object",
-          required: ["rows"],
-          properties: { rows: { type: "array", minItems: 1, maxItems: MAX_IMPORT_ROWS, items: row } },
+          oneOf: [
+            {
+              type: "object",
+              required: ["rows"],
+              properties: { rows: { type: "array", minItems: 1, maxItems: MAX_IMPORT_ROWS, items: row } },
+            },
+            {
+              type: "object",
+              required: ["file"],
+              properties: { file: ref("FileUpload") },
+            },
+          ],
         }),
         responses: {
           ...okResponse(
@@ -5644,6 +5673,288 @@ const paths: JsonObject = {
       },
     };
   }
+}
+
+// ── Contract v1.7 §19–§23: Aboneh (request bodies come from the code) ──
+{
+  const schemas = components.schemas as Record<string, JsonObject>;
+  /** A schema with the shape of an example; null becomes a nullable value. */
+  const schemaOf = (v: unknown): JsonObject => {
+    if (v === null) return { nullable: true };
+    if (Array.isArray(v)) return { type: "array", items: v.length > 0 ? schemaOf(v[0]) : {} };
+    if (typeof v === "object") {
+      return { type: "object", properties: Object.fromEntries(Object.entries(v as object).map(([k, x]) => [k, schemaOf(x)])) };
+    }
+    return { type: typeof v };
+  };
+  const body = (schema: z.ZodType, example: unknown) =>
+    jsonBody(z.toJSONSchema(schema, { io: "input", target: "openapi-3.0", unrepresentable: "any" }) as JsonObject, example);
+
+  const organization = { id: "ab1", name: "City Ride", nameAr: "سيتي رايد" };
+  const driver = { id: "d1", name: "Omar" };
+  const vehicle = { id: "v1", busNum: "12", maxSeats: 14 };
+  const identity = {
+    name: "City Ride", nameAr: "سيتي رايد", email: "city@aboneh.com", phone: "+201000000010", address: "12 Street",
+    addressAr: "12 شارع", cityId: "c1", countryId: "ctr1", status: "active", billingModel: "percentage", percentage: 10,
+  };
+  const examples = {
+    AbonehOrganization: {
+      id: "ab1", ...identity, cityName: "Cairo", cityNameAr: "القاهرة", countryName: "Egypt", countryNameAr: "مصر",
+      orgTypeCode: "aboneh", planId: null, fixedPeriod: null, fixedAmount: null, logo: null,
+    },
+    AbonehSubscription: {
+      id: "sr1", status: "pending",
+      student: { id: "s1", name: "Ahmed", studentCode: "STU-0001" },
+      parent: { id: "pr1", name: "Hassan", phone: "+201222222222" },
+      trip: { id: "t1", rideName: "Morning Route 1", rideNameAr: "رحلة الصباح 1", price: 500 },
+      driver, vehicle: { ...vehicle, availableSeats: 3 }, price: 500,
+      createdAt: "2026-12-14T09:00:00.000Z", decidedAt: null, rejectReason: null,
+    },
+    AbonehDriverTrips: {
+      driver: { ...driver, phone: "+201000000099", image: null, kind: "organization" },
+      organization,
+      vehicle: { ...vehicle, plateNum: "ABC123", availableSeats: 3 },
+      trips: [
+        {
+          id: "t1", rideName: "Morning Route 1", rideNameAr: "رحلة الصباح 1", rideType: "morning", startTime: "07:00",
+          routeName: "Route 1", routeNameAr: "الخط 1", price: 500, availableSeats: 3,
+        },
+      ],
+    },
+    RideOfferReply: {
+      id: "rp1", price: 90, note: "Door to school", status: "pending", from: "organization", organization, driver, vehicle,
+      createdAt: "2026-12-14T09:00:00.000Z",
+    },
+    SchoolBusRequest: {
+      id: "sb1", status: "pending", student: { id: "s1", name: "Ahmed" },
+      organization: { id: "o1", name: "Future School", nameAr: "مدرسة المستقبل" },
+      trip: { id: "t9", rideName: "Morning Route 1", rideNameAr: "رحلة الصباح 1", date: "2026-12-20" },
+    },
+    DriverWallet: { driverId: "d1", balance: 200 },
+  };
+  const offerRequest = {
+    pickup: { address: "12 Street, Nasr City", lat: 30.0561, lng: 31.3301 },
+    destination: { address: "Future School", lat: 30.07, lng: 31.34 },
+    suggestedPrice: 80, date: "2026-12-20", time: "07:15",
+  };
+  const offer = { id: "ro1", status: "open", ...offerRequest, createdAt: "2026-12-14T09:00:00.000Z" };
+  const allExamples: Record<string, unknown> = {
+    ...examples,
+    RideOffer: { ...offer, student: { id: "s1", name: "Ahmed" }, replies: [examples.RideOfferReply] },
+    RideOfferForOrganization: { ...offer, myReply: examples.RideOfferReply },
+  };
+  for (const [name, example] of Object.entries(allExamples)) schemas[name] = schemaOf(example);
+
+  const one = (name: string) => envelope(ref(name), allExamples[name]);
+  const list = (name: string) => envelope({ type: "array", items: ref(name) }, [allExamples[name]]);
+  const page = (name: string) => paginated(name, allExamples[name]);
+  const pageParams = [
+    queryParam("page", { type: "integer", minimum: 1 }, "Page number"),
+    queryParam("limit", { type: "integer", minimum: 1, maximum: 100 }, "Page size"),
+  ];
+  const enumParam = (name: string, values: string[]) => queryParam(name, { type: "string", enum: values }, `Filter by ${name}`);
+  const subscriptionStatus = enumParam("status", ["pending", "accepted", "rejected", "canceled"]);
+
+  const op = (
+    tag: string,
+    summary: string,
+    response: JsonObject,
+    errors: number[],
+    extra: { description?: string; parameters?: JsonObject[]; requestBody?: JsonObject; created?: boolean; extension?: boolean } = {}
+  ): JsonObject => ({
+    tags: [tag],
+    summary,
+    ...(extra.description ? { description: extra.description } : {}),
+    ...(extra.parameters ? { parameters: extra.parameters } : {}),
+    ...(extra.requestBody ? { requestBody: extra.requestBody } : {}),
+    ...(extra.extension ? { "x-extension": true } : {}),
+    responses: { ...(extra.created ? createdResponse(response) : okResponse(response)), ...errorResponses(errors) },
+  });
+
+  const SA = "Super Admin / Aboneh";
+  const ORG = "Organization / Aboneh";
+  const PARENT = "Parent App / Aboneh";
+  const idParam = [pathParam("id")];
+  const replyParams = [pathParam("id"), pathParam("replyId")];
+
+  Object.assign(paths as JsonObject, {
+    "/api/superadmin/aboneh": {
+      get: op(SA, "Aboneh organizations (contract v1.7 §19)", page("AbonehOrganization"), [400, 401, 403], {
+        description: "Permission: aboneh view.",
+        parameters: [
+          ...pageParams,
+          queryParam("search", { type: "string" }, "Name, email or phone"),
+          enumParam("status", ["active", "inActive"]),
+          enumParam("billingModel", ["fixed", "percentage"]),
+        ],
+      }),
+      post: op(SA, "Create an Aboneh organization", one("AbonehOrganization"), [400, 401, 403, 409], {
+        created: true,
+        description:
+          "fixed needs fixedPeriod and fixedAmount; percentage needs percentage (at most 100). Fields of the other model, planId and the school collection fields → 400. Permission: aboneh create.",
+        requestBody: body(createAbonehSchema, { ...identity, password: "123456", logo: null }),
+      }),
+    },
+    "/api/superadmin/aboneh/{id}": {
+      get: op(SA, "One Aboneh organization", one("AbonehOrganization"), [401, 403, 404], {
+        description: "404 for a school. Permission: aboneh view.",
+        parameters: idParam,
+      }),
+      put: op(SA, "Update an Aboneh organization", one("AbonehOrganization"), [400, 401, 403, 404, 409], {
+        description: "Changing billingModel clears the fields of the other model. Permission: aboneh update.",
+        parameters: idParam,
+        requestBody: body(updateAbonehSchema, { billingModel: "fixed", fixedPeriod: "monthly", fixedAmount: 900 }),
+      }),
+      delete: op(SA, "Delete an Aboneh organization", envelope({ type: "object" }, {}), [401, 403, 404, 409], {
+        description: "409 with drivers, vehicles or an accepted subscription. Permission: aboneh delete.",
+        parameters: idParam,
+      }),
+    },
+    "/api/organization/subscription-requests": {
+      get: op(ORG, "Requests to join this Aboneh's trips (contract v1.7 §20)", page("AbonehSubscription"), [400, 401, 403], {
+        description: "Aboneh organizations only. Permission: subscription_requests view.",
+        parameters: [...pageParams, subscriptionStatus],
+      }),
+    },
+    "/api/organization/subscription-requests/{id}/accept": {
+      post: op(ORG, "Accept a subscription request", one("AbonehSubscription"), [401, 403, 404, 409], {
+        description: "No body. Seats the student on the trip. 409 when no seat is left or the request is not pending. Permission: subscription_requests update.",
+        parameters: idParam,
+      }),
+    },
+    "/api/organization/subscription-requests/{id}/reject": {
+      post: op(ORG, "Reject a subscription request", one("AbonehSubscription"), [400, 401, 403, 404, 409], {
+        description: "Permission: subscription_requests update.",
+        parameters: idParam,
+        requestBody: body(rejectSubscriptionRequestSchema, { reason: "This route is full" }),
+      }),
+    },
+    "/api/organization/drivers/{id}/wallet": {
+      get: op(ORG, "Driver wallet", one("DriverWallet"), [401, 403, 404], {
+        description: "Aboneh organizations only. Permission: driver_wallets view.",
+        parameters: idParam,
+      }),
+      post: op(
+        ORG,
+        "Add revenue to a driver wallet",
+        envelope(schemaOf({ ...examples.DriverWallet, note: "Week revenue", createdAt: "" }), {
+          ...examples.DriverWallet,
+          note: "Week revenue",
+          createdAt: "2026-12-14T09:00:00.000Z",
+        }),
+        [400, 401, 403, 404, 409, 422],
+        {
+          created: true,
+          description: "Permission: driver_wallets create.",
+          parameters: [
+            ...idParam,
+            { name: "Idempotency-Key", in: "header", required: false, schema: { type: "string" }, description: "Same key + same body returns the stored response" },
+          ],
+          requestBody: body(addDriverRevenueSchema, { amount: 200, note: "Week revenue" }),
+        }
+      ),
+    },
+    "/api/organization/ride-offers": {
+      get: op(ORG, "Ride offers to answer", page("RideOfferForOrganization"), [400, 401, 403], {
+        extension: true,
+        description: "Extension: open offers plus those this organization answered. The child and the parent are not shown. Permission: ride_offers view.",
+        parameters: pageParams,
+      }),
+    },
+    "/api/organization/ride-offers/{id}/replies": {
+      post: op(ORG, "Reply to a ride offer (contract v1.7 §22)", one("RideOfferReply"), [400, 401, 403, 404, 409], {
+        created: true,
+        description: "One reply per organization. 409 for a second reply or a closed offer. Permission: ride_offers create.",
+        parameters: idParam,
+        requestBody: body(createRideOfferReplySchema, { price: 90, driverId: "d1", vehicleId: "v1", note: "Door to school" }),
+      }),
+    },
+    "/api/parents/aboneh": {
+      get: op(PARENT, "Aboneh drivers with at least one trip (contract v1.7 §21)", list("AbonehDriverTrips"), [401, 403], {
+        description: "vehicle.availableSeats is the number of seats of its most open trip; seats are counted per trip.",
+      }),
+    },
+    "/api/parents/aboneh-subscriptions": {
+      get: op(PARENT, "Subscriptions of the linked children", list("AbonehSubscription"), [400, 401, 403, 404], {
+        description: "trip is null for a subscription that came from a ride offer; price is the agreed price.",
+        parameters: [queryParam("studentId", { type: "string" }, "Linked child"), subscriptionStatus],
+      }),
+      post: op(PARENT, "Ask to join an Aboneh trip", one("AbonehSubscription"), [400, 401, 403, 404, 409], {
+        created: true,
+        description: "409 when the child already has a pending or accepted subscription for this trip, or no seat is left.",
+        requestBody: body(createAbonehSubscriptionSchema, { studentId: "s1", tripId: "t1" }),
+      }),
+    },
+    "/api/parents/ride-offers": {
+      get: op(PARENT, "The caller's ride offers", page("RideOffer"), [400, 401, 403], {
+        extension: true,
+        description: "Extension.",
+        parameters: [...pageParams, queryParam("studentId", { type: "string" }, "Filter by child")],
+      }),
+      post: op(PARENT, "Offer a ride (contract v1.7 §22)", one("RideOffer"), [400, 401, 403, 404], {
+        created: true,
+        requestBody: body(createRideOfferSchema, { studentId: "s1", ...offerRequest }),
+      }),
+    },
+    "/api/parents/ride-offers/{id}": {
+      get: op(PARENT, "One ride offer with its replies", one("RideOffer"), [401, 403, 404], { parameters: idParam }),
+    },
+    "/api/parents/ride-offers/{id}/replies/{replyId}/accept": {
+      post: op(PARENT, "Accept a reply", one("RideOffer"), [401, 403, 404, 409], {
+        description: "No body. Every other reply becomes declined and the child gets an accepted Aboneh subscription at the reply price.",
+        parameters: replyParams,
+      }),
+    },
+    "/api/parents/ride-offers/{id}/replies/{replyId}/reject": {
+      post: op(PARENT, "Reject a reply", one("RideOffer"), [401, 403, 404, 409], {
+        description: "No body. The offer stays open.",
+        parameters: replyParams,
+      }),
+    },
+    "/api/parents/school-bus-requests": {
+      get: op(PARENT, "Pending school bus requests (contract v1.7 §23)", list("SchoolBusRequest"), [401, 403]),
+    },
+    "/api/parents/school-bus-requests/{id}/accept": {
+      post: op(PARENT, "Put the child on the school trip", one("SchoolBusRequest"), [401, 403, 404, 409], {
+        description: "No body. Cancels the child's accepted Aboneh subscriptions. 409 while the child is on an Aboneh trip in progress.",
+        parameters: idParam,
+      }),
+    },
+    "/api/parents/school-bus-requests/{id}/reject": {
+      post: op(PARENT, "Keep the child off the school trip", one("SchoolBusRequest"), [401, 403, 404, 409], {
+        description: "No body. The Aboneh subscription stays.",
+        parameters: idParam,
+      }),
+    },
+  });
+
+  // Trips: price on an Aboneh trip, and what a school sees of §23.
+  const trip = (schemas.Trip as { properties: Record<string, JsonObject> }).properties;
+  trip.price = { type: "number", description: "Aboneh trips only (contract v1.7 §20)" };
+  const tripStudent = (trip.students as { items?: { properties?: Record<string, JsonObject> } }).items?.properties;
+  if (tripStudent) {
+    tripStudent.status = { type: "string", enum: ["seated", "pendingParent"], description: "pendingParent: waiting for the parent (§23), not seated" };
+  }
+  for (const [p, method] of [["/api/organization/trips", "post"], ["/api/organization/trips/{id}", "put"]] as const) {
+    const request = (paths[p] as Record<string, JsonObject>)[method]!.requestBody as {
+      content: Record<string, { schema: { properties: JsonObject } }>;
+    };
+    request.content["application/json"]!.schema.properties.price = {
+      type: "number",
+      description: "Aboneh trips: greater than 0, required on create. School trips: 400.",
+    };
+  }
+  trip.removedStudents = {
+    type: "array",
+    items: {
+      type: "object",
+      properties: {
+        studentId: { type: "string" },
+        status: { type: "string", enum: ["removed"] },
+        reason: { type: "string", example: "The parent removed the student" },
+      },
+    },
+  };
 }
 
 // Contract v1.3 Phase 4: the HTTP actions that also send a trip:status socket event.

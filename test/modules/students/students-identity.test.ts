@@ -206,6 +206,12 @@ describe("Students as a platform-wide identity (contract v2 §2.8)", () => {
           return { count: 1 };
         },
       },
+      schoolBusRequest: {
+        updateMany: async (args: unknown) => {
+          calls.push({ op: "schoolBusRequest.updateMany", args });
+          return { count: 0 };
+        },
+      },
       studentTransferRequest: {
         updateMany: async (args: unknown) => {
           calls.push({ op: "studentTransferRequest.updateMany", args });
@@ -232,7 +238,7 @@ describe("Students as a platform-wide identity (contract v2 §2.8)", () => {
     assert.equal(txCount, 1);
     assert.deepEqual(
       calls.map((c) => c.op),
-      ["tripStudent.count", "tripStudent.deleteMany", "student.updateMany", "studentTransferRequest.updateMany"]
+      ["tripStudent.count", "tripStudent.deleteMany", "schoolBusRequest.updateMany", "student.updateMany", "studentTransferRequest.updateMany"]
     );
     assert.deepEqual(calls[0]!.args, {
       where: { studentId: "s1", trip: { organizationId: "org-old", runs: { some: { status: "inProgress" } } } },
@@ -244,7 +250,7 @@ describe("Students as a platform-wide identity (contract v2 §2.8)", () => {
       },
     });
     // Only the placement changes; id/studentCode/name/studentImage/parentNum are never written.
-    assert.deepEqual(calls[2]!.args, {
+    assert.deepEqual(calls[3]!.args, {
       where: { id: "s1", organizationId: "org-old" },
       data: { organizationId: ORG, grade: "3", classroom: "B", zoneId: "z9" },
     });
@@ -330,6 +336,7 @@ describe("Students as a platform-wide identity (contract v2 §2.8)", () => {
             throw new Error("students must never be hard-deleted");
           },
         },
+        schoolBusRequest: { updateMany: async () => ({ count: 0 }) },
         studentTransferRequest: {
           updateMany: async (args: { where: unknown; data: { status: string } }) => {
             cancelArgs = args;

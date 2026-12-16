@@ -16,6 +16,9 @@ import departmentRoutes from "./department.routes";
 import blockRoutes from "./block.routes";
 import purchaseRoutes from "./purchase.routes";
 import purchaseLimitRoutes from "./purchase-limit.routes";
+import abonehRoutes from "./aboneh.routes";
+import rideOfferRoutes from "./ride-offer.routes";
+import schoolBusRequestRoutes from "./school-bus-request.routes";
 
 const router = Router();
 
@@ -34,5 +37,8 @@ router.use("/departments", departmentRoutes);
 router.use("/blocks", blockRoutes);
 router.use("/purchases", purchaseRoutes);
 router.use("/purchase-limits", purchaseLimitRoutes);
+router.use("/ride-offers", rideOfferRoutes);
+router.use("/school-bus-requests", schoolBusRequestRoutes);
+router.use("/", abonehRoutes); // /aboneh and /aboneh-subscriptions
 
 export default router;

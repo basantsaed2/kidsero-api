@@ -21,7 +21,11 @@ model Trip {
   route               Route                @relation(fields: [routeId], references: [id], onDelete: Restrict)
   createdAt           DateTime             @default(now()) @map("created_at")
   updatedAt           DateTime             @updatedAt @map("updated_at")
+  /// Contract v1.7 §20: the student payment of an Aboneh trip; null on a school trip.
+  price               Decimal?             @db.Decimal(12, 2)
   students            TripStudent[]
+  abonehSubscriptions AbonehSubscription[]
+  schoolBusRequests   SchoolBusRequest[]
   runs                TripRun[]
   alerts              TripAlert[]
   parentNotifications ParentNotification[]

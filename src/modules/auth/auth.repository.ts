@@ -16,6 +16,7 @@ export const authRepository = {
   findOrganizationByEmail(email: string) {
     return prisma.organization.findUnique({
       where: { email },
+      include: { orgType: { select: { code: true } } },
     });
   },
 
@@ -23,7 +24,7 @@ export const authRepository = {
     return prisma.admin.findFirst({
       where: { email, organizationId: { not: null } },
       include: {
-        organization: { select: { id: true, status: true } },
+        organization: { select: { id: true, status: true, orgType: { select: { code: true } } } },
         role: {
           include: { permissions: true },
         },

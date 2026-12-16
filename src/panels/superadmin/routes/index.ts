@@ -18,6 +18,7 @@ import parentPlanRoutes from "./parent-plan.routes";
 import payoutRoutes from "./payout.routes";
 import paymentMethodRoutes from "./payment-method.routes";
 import parentPaymentRoutes from "./parent-payment.routes";
+import abonehRoutes from "./aboneh.routes";
 
 const router = Router();
 
@@ -29,6 +30,7 @@ router.use("/city", cityRoutes);
 router.use("/organization/type", orgTypeRoutes);
 router.use("/organization", invoiceRoutes); // /organization/invoice/:orgId & /organization/generate-invoice/:orgId BEFORE /:id
 router.use("/organization", organizationRoutes);
+router.use("/aboneh", abonehRoutes);
 router.use("/vehicle/type", vehicleTypeRoutes);
 router.use("/plan", planRoutes);
 router.use("/subscribers", subscriberRoutes);

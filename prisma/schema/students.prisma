@@ -31,6 +31,9 @@ model Student {
   purchases           Purchase[]
   walletTransactions  WalletTransaction[]
   purchaseBlocks      PurchaseBlock[]
+  abonehSubscriptions AbonehSubscription[]
+  rideOffers          RideOffer[]
+  schoolBusRequests   SchoolBusRequest[]
 
   @@index([organizationId])
   @@index([zoneId])
@@ -58,6 +61,7 @@ model PickupPoint {
   alerts              TripAlert[]
   parentNotifications ParentNotification[]
   attendances         TripAttendance[]
+  schoolBusRequests   SchoolBusRequest[]
 
   @@index([organizationId])
   @@index([zoneId])

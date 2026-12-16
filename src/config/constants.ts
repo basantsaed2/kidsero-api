@@ -1,5 +1,8 @@
 export const APP_TIMEZONE = "Africa/Cairo";
 
+/** Built-in organization type of Aboneh organizations (contract v1.7 §19). */
+export const ABONEH_ORG_TYPE_CODE = "aboneh";
+
 export const DEFAULT_SETTINGS = {
   cuttingDate: "2026-12-25",
   dueDuration: 10,
@@ -21,6 +24,7 @@ export const SUPERADMIN_PERMISSIONS: readonly PermissionDefinition[] = [
   { name: "cities", nameAr: "المدن", actions: PERMISSION_ACTIONS },
   { name: "organization_types", nameAr: "أنواع المؤسسات", actions: PERMISSION_ACTIONS },
   { name: "organizations", nameAr: "المؤسسات", actions: PERMISSION_ACTIONS },
+  { name: "aboneh", nameAr: "مؤسسات أبونيه", actions: PERMISSION_ACTIONS },
   { name: "vehicle_types", nameAr: "أنواع المركبات", actions: PERMISSION_ACTIONS },
   { name: "plans", nameAr: "الخطط", actions: PERMISSION_ACTIONS },
   { name: "subscribers", nameAr: "المشتركون", actions: ["view", "update"] },
@@ -53,6 +57,20 @@ export const ORGANIZATION_PERMISSIONS: readonly PermissionDefinition[] = [
   { name: "student_transfers", nameAr: "طلبات نقل الطلاب", actions: ["view", "delete"] },
   { name: "financial_departments", nameAr: "الأقسام المالية", actions: PERMISSION_ACTIONS },
   { name: "payouts", nameAr: "طلبات السحب", actions: ["view", "create"] },
+];
+
+/**
+ * Permissions of an Aboneh organization (contract v1.7 §20): the school ones
+ * without the paths it cannot use, plus its own.
+ */
+const SCHOOL_ONLY_PERMISSIONS = ["invoices", "student_transfers", "financial_departments", "payouts"];
+export const ABONEH_PERMISSIONS: readonly PermissionDefinition[] = [
+  ...ORGANIZATION_PERMISSIONS.filter((p) => !SCHOOL_ONLY_PERMISSIONS.includes(p.name)).map((p) =>
+    p.name === "students" ? { ...p, actions: ["view"] as const } : p
+  ),
+  { name: "subscription_requests", nameAr: "طلبات الاشتراك", actions: ["view", "update"] },
+  { name: "ride_offers", nameAr: "عروض الرحلات", actions: ["view", "create"] },
+  { name: "driver_wallets", nameAr: "محافظ السائقين", actions: ["view", "create"] },
 ];
 
 /**

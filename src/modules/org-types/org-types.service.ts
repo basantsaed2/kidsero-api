@@ -23,12 +23,14 @@ export const orgTypesService = {
   async update(id: string, input: UpdateOrgTypeInput) {
     const existing = await orgTypesRepository.findById(id);
     if (!existing) throw new NotFoundError("Organization type not found");
+    if (existing.code) throw new ConflictError("This organization type is built in and cannot be changed or deleted");
     return orgTypesRepository.update(id, input);
   },
 
   async remove(id: string) {
     const existing = await orgTypesRepository.findById(id);
     if (!existing) throw new NotFoundError("Organization type not found");
+    if (existing.code) throw new ConflictError("This organization type is built in and cannot be changed or deleted");
 
     if (await orgTypesRepository.isInUse(id)) {
       throw new ConflictError("Organization type is in use and cannot be deleted");

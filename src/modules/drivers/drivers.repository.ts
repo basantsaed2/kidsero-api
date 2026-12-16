@@ -84,15 +84,18 @@ export const driversRepository = {
 
   async isInUse(organizationId: string, id: string): Promise<boolean> {
     const db = forTenant(organizationId);
-    const [trips, runs] = await Promise.all([
+    // Contract v1.7: an accepted ride offer or recorded revenue also keeps the driver.
+    const [trips, runs, subscriptions, revenue] = await Promise.all([
       db.trip.count({
         where: { OR: [{ driverId: id }, { coordinatorId: id }] },
       }),
       db.tripRun.count({
         where: { OR: [{ driverId: id }, { coordinatorId: id }] },
       }),
+      prisma.abonehSubscription.count({ where: { organizationId, driverId: id, status: "accepted" } }),
+      prisma.driverWalletTransaction.count({ where: { driverId: id, driver: { organizationId } } }),
     ]);
-    return trips > 0 || runs > 0;
+    return trips > 0 || runs > 0 || subscriptions > 0 || revenue > 0;
   },
 
   delete(organizationId: string, id: string) {

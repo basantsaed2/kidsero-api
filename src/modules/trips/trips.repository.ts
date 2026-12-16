@@ -1,5 +1,9 @@
 import { Frequency, Prisma, RepeatType, RideType, TripStatus } from "@prisma/client";
 import { prisma, forTenant } from "../../prisma/client";
+import { abonehSubscriptionsRepository } from "../aboneh/aboneh-subscriptions.repository";
+import { assertSeatsFit, resolveAbonehStudents } from "../aboneh/aboneh-trip-students";
+import { schoolBusRequestsRepository } from "../school-bus-requests/school-bus-requests.repository";
+import { getTodayDate } from "./trip-dates";
 
 const tripInclude = {
   driver: { select: { id: true, name: true } },
@@ -21,9 +25,56 @@ const tripInclude = {
       endedAt: true,
     },
   },
+  // Contract v1.7 §23: students waiting for a parent, or removed by one.
+  schoolBusRequests: {
+    where: { status: { in: ["pending", "rejected"] } },
+    orderBy: { createdAt: "asc" as const },
+    select: {
+      status: true,
+      pickupPointId: true,
+      student: { select: { id: true, name: true, studentCode: true } },
+    },
+  },
 } satisfies Prisma.TripInclude;
 
 export type TripWithRelations = Prisma.TripGetPayload<{ include: typeof tripInclude }>;
+
+/** Replaces the students of a trip with the list the organization sent (v1.7 §20, §23). */
+async function writeStudents(
+  tx: Prisma.TransactionClient,
+  params: {
+    organizationId: string;
+    tripId: string;
+    students: Array<{ studentId: string; pickupPointId: string | null }>;
+    aboneh: boolean;
+    isNew: boolean;
+  }
+): Promise<void> {
+  const { organizationId, tripId, students, aboneh, isNew } = params;
+  if (isNew && students.length === 0) return;
+
+  let seat;
+  if (aboneh) {
+    seat = await resolveAbonehStudents(tx, { organizationId, tripId, students });
+  } else {
+    const seated = isNew ? [] : await tx.tripStudent.findMany({ where: { tripId }, select: { studentId: true } });
+    seat = await schoolBusRequestsRepository.splitSchoolStudents(tx, {
+      tripId,
+      students,
+      seatedIds: new Set(seated.map((s) => s.studentId)),
+      today: getTodayDate(),
+    });
+  }
+  if (!isNew) {
+    await tx.tripStudent.deleteMany({ where: { tripId, trip: { organizationId } } });
+  }
+  if (seat.length > 0) {
+    await tx.tripStudent.createMany({
+      data: seat.map((s) => ({ tripId, studentId: s.studentId, pickupPointId: s.pickupPointId })),
+    });
+  }
+  if (aboneh && isNew) await assertSeatsFit(tx, tripId);
+}
 
 export const tripsRepository = {
   async findMany(
@@ -144,6 +195,8 @@ export const tripsRepository = {
       routeId: string;
       students: Array<{ studentId: string; pickupPointId: string | null }>;
       runDates: string[];
+      /** Set for an Aboneh trip, null for a school trip. */
+      price: Prisma.Decimal | null;
     }
   ) {
     return prisma.$transaction(async (tx) => {
@@ -162,13 +215,16 @@ export const tripsRepository = {
           coordinatorId: data.coordinatorId,
           vehicleId: data.vehicleId,
           routeId: data.routeId,
-          students: {
-            create: data.students.map((s) => ({
-              studentId: s.studentId,
-              pickupPointId: s.pickupPointId,
-            })),
-          },
+          price: data.price,
         },
+      });
+
+      await writeStudents(tx, {
+        organizationId,
+        tripId: created.id,
+        students: data.students,
+        aboneh: data.price !== null,
+        isNew: true,
       });
 
       if (data.runDates.length > 0) {
@@ -226,22 +282,23 @@ export const tripsRepository = {
       newRunDates?: string[] | undefined;
       runDriverId: string;
       runCoordinatorId: string | null;
+      /** Aboneh trip: its students come from subscriptions and must fit the vehicle. */
+      aboneh?: boolean | undefined;
     }
   ) {
     return prisma.$transaction(async (tx) => {
+      // Serializes student changes with subscription accepts and other edits.
+      if (params.students !== undefined || params.aboneh) {
+        await abonehSubscriptionsRepository.lockTrip(tx, id);
+      }
       if (params.students !== undefined) {
-        await tx.tripStudent.deleteMany({
-          where: { tripId: id, trip: { organizationId } },
+        await writeStudents(tx, {
+          organizationId,
+          tripId: id,
+          students: params.students,
+          aboneh: params.aboneh ?? false,
+          isNew: false,
         });
-        if (params.students.length > 0) {
-          await tx.tripStudent.createMany({
-            data: params.students.map((s) => ({
-              tripId: id,
-              studentId: s.studentId,
-              pickupPointId: s.pickupPointId,
-            })),
-          });
-        }
       }
 
       if (params.cancelAllNotStarted) {
@@ -292,11 +349,13 @@ export const tripsRepository = {
         });
       }
 
-      return tx.trip.update({
+      const updated = await tx.trip.update({
         where: { id, organizationId },
         data: params.tripData,
         include: tripInclude,
       });
+      if (params.aboneh) await assertSeatsFit(tx, id);
+      return updated;
     });
   },
 
@@ -308,6 +367,12 @@ export const tripsRepository = {
       });
       await tx.tripRun.updateMany({
         where: { tripId: id, organizationId, status: "notStarted" },
+        data: { status: "canceled" },
+      });
+      // Contract v1.7: nothing is left to wait for, and a canceled trip holds no Aboneh seat.
+      await schoolBusRequestsRepository.cancelPending(tx, { tripId: id });
+      await tx.abonehSubscription.updateMany({
+        where: { tripId: id, organizationId, status: { in: ["pending", "accepted"] } },
         data: { status: "canceled" },
       });
     });

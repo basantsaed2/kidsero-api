@@ -14,6 +14,7 @@
  */
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../prisma/client";
+import { schoolBusRequestsRepository } from "../school-bus-requests/school-bus-requests.repository";
 
 const studentWithOrganizationSelect = {
   id: true,
@@ -159,6 +160,13 @@ export const studentIdentityRepository = {
         });
       }
 
+      if (prev) {
+        await schoolBusRequestsRepository.cancelPending(tx, {
+          studentId: params.studentId,
+          trip: { organizationId: prev },
+        });
+      }
+
       const updated = await tx.student.updateMany({
         where: { id: params.studentId, organizationId: prev },
         data: {
@@ -205,6 +213,7 @@ export const studentIdentityRepository = {
         data: { organizationId: null, grade: null, classroom: null, zoneId: null },
       });
       if (res.count > 0) {
+        await schoolBusRequestsRepository.cancelPending(tx, { studentId, trip: { organizationId } });
         // v1.3 decision: a pending transfer becomes canceled when the student leaves.
         await tx.studentTransferRequest.updateMany({
           where: { studentId, status: "pending" },

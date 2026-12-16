@@ -102,10 +102,12 @@ export const vehiclesRepository = {
   },
 
   async isInUse(organizationId: string, id: string): Promise<boolean> {
-    const count = await forTenant(organizationId).trip.count({
-      where: { vehicleId: id },
-    });
-    return count > 0;
+    const [trips, subscriptions] = await Promise.all([
+      forTenant(organizationId).trip.count({ where: { vehicleId: id } }),
+      // Contract v1.7: an accepted ride offer uses the vehicle without a trip.
+      prisma.abonehSubscription.count({ where: { organizationId, vehicleId: id, status: "accepted" } }),
+    ]);
+    return trips > 0 || subscriptions > 0;
   },
 
   delete(organizationId: string, id: string) {

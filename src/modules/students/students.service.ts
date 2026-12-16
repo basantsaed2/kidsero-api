@@ -49,6 +49,12 @@ function formatStudent(student: {
   };
 }
 
+/** The wallet belongs to the school side: an Aboneh organization does not see it. */
+function formatSubscribedStudent(student: Parameters<typeof formatStudent>[0]) {
+  const { walletBalance: _walletBalance, ...rest } = formatStudent(student);
+  return rest;
+}
+
 export function formatStudentCode(seq: number): string {
   return `STU-${String(seq).padStart(4, "0")}`;
 }
@@ -70,7 +76,8 @@ async function assertZoneInOrgCity(organizationId: string, zoneId: string): Prom
 }
 
 export const studentsService = {
-  async list(organizationId: string, query: Record<string, unknown>) {
+  /** `aboneh`: students subscribed to the caller (v1.7 §20), without their wallet balance. */
+  async list(organizationId: string, query: Record<string, unknown>, aboneh = false) {
     const { page, limit, skip, search } = parsePagination(query);
     const grade = typeof query.grade === "string" && query.grade ? query.grade : undefined;
     const classroom =
@@ -84,15 +91,23 @@ export const studentsService = {
       grade,
       classroom,
       zoneId,
-    });
+    }, aboneh);
 
-    return buildPaginatedResult(items.map(formatStudent), total, page, limit);
+    const format = aboneh ? formatSubscribedStudent : formatStudent;
+    return buildPaginatedResult(items.map(format), total, page, limit);
   },
 
   async getById(organizationId: string, id: string) {
     const student = await studentsRepository.findById(organizationId, id);
     if (!student) throw new NotFoundError("Student not found");
     return formatStudent(student);
+  },
+
+  /** GET /students/{id} of an Aboneh organization. */
+  async getSubscribedById(organizationId: string, id: string) {
+    const student = await studentsRepository.findSubscribedById(organizationId, id);
+    if (!student) throw new NotFoundError("Student not found");
+    return formatSubscribedStudent(student);
   },
 
   async create(organizationId: string, input: CreateStudentInput) {

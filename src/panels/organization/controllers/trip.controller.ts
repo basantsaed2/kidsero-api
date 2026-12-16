@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from "express";
 import { UnauthorizedError } from "../../../core/errors/app-error";
+import { isAboneh } from "../../../core/middlewares/org-kind.middleware";
 import { sendCreated, sendSuccess } from "../../../core/utils/response";
 import { trackingService } from "../../../modules/tracking/tracking.service";
 import { tripsService } from "../../../modules/trips/trips.service";
@@ -32,7 +33,7 @@ export const organizationTripController = {
 
   async create(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const data = await tripsService.create(getOrgId(req), req.body);
+      const data = await tripsService.create(getOrgId(req), req.body, isAboneh(req));
       sendCreated(res, data);
     } catch (err) {
       next(err);
@@ -41,7 +42,7 @@ export const organizationTripController = {
 
   async update(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const data = await tripsService.update(getOrgId(req), req.params.id as string, req.body);
+      const data = await tripsService.update(getOrgId(req), req.params.id as string, req.body, isAboneh(req));
       sendSuccess(res, data);
     } catch (err) {
       next(err);

@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from "express";
 import { UnauthorizedError } from "../../../core/errors/app-error";
+import { isAboneh } from "../../../core/middlewares/org-kind.middleware";
 import { sendCreated, sendSuccess } from "../../../core/utils/response";
 import { rolesService } from "../../../modules/roles/roles.service";
 
@@ -14,7 +15,7 @@ export const organizationRoleController = {
   permissions(req: Request, res: Response, next: NextFunction): void {
     try {
       const orgId = getOrgId(req);
-      const data = rolesService.getAssignablePermissions(orgId);
+      const data = rolesService.getAssignablePermissions(orgId, isAboneh(req));
       sendSuccess(res, data);
     } catch (err) {
       next(err);
@@ -48,7 +49,7 @@ export const organizationRoleController = {
   async create(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const orgId = getOrgId(req);
-      const data = await rolesService.create(orgId, req.body);
+      const data = await rolesService.create(orgId, req.body, isAboneh(req));
       sendCreated(res, data);
     } catch (err) {
       next(err);
@@ -58,7 +59,7 @@ export const organizationRoleController = {
   async update(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const orgId = getOrgId(req);
-      const data = await rolesService.update(orgId, req.params.id as string, req.body);
+      const data = await rolesService.update(orgId, req.params.id as string, req.body, isAboneh(req));
       sendSuccess(res, data);
     } catch (err) {
       next(err);

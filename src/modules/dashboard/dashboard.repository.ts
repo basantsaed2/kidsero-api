@@ -1,4 +1,5 @@
 import { prisma, forTenant } from "../../prisma/client";
+import { riderOfOrganizationWhere, schoolOrganizationWhere } from "../aboneh/aboneh-membership";
 
 function buildDateFilter(startDate?: string, endDate?: string) {
   if (!startDate && !endDate) return undefined;
@@ -13,8 +14,10 @@ export const dashboardRepository = {
     const createdAt = buildDateFilter(opts.startDate, opts.endDate);
     const where = createdAt ? { createdAt } : {};
 
+    // Contract v1.7: an Aboneh organization is not a school.
+    const schools = { ...where, ...schoolOrganizationWhere };
     const [organizationNum, vehicleNum, driverNum, userNum, parentsNum, cities] = await Promise.all([
-      prisma.organization.count({ where }),
+      prisma.organization.count({ where: schools }),
       prisma.vehicle.count({ where }),
       prisma.driver.count({ where }),
       prisma.student.count({ where }),
@@ -26,7 +29,7 @@ export const dashboardRepository = {
           nameAr: true,
           _count: {
             select: {
-              organizations: createdAt ? { where } : true,
+              organizations: { where: schools },
             },
           },
         },
@@ -66,7 +69,8 @@ export const dashboardRepository = {
         db.vehicle.count({ where: createdWhere }),
         db.driver.count({ where: { ...createdWhere, type: "driver" } }),
         db.driver.count({ where: { ...createdWhere, type: "coordinator" } }),
-        db.student.count({ where: createdWhere }),
+        // Contract v1.7: the subscribed students of an Aboneh organization.
+        prisma.student.count({ where: { ...createdWhere, ...riderOfOrganizationWhere(organizationId) } }),
         db.route.count({ where: createdWhere }),
         db.trip.findMany({
           where: tripWhere,

@@ -242,7 +242,7 @@ describe("Phase 3 routes over HTTP", () => {
   });
 
   it("v1.6 §15 over HTTP: every import route exists before /:id, needs create, and checks the body", async () => {
-    const org = ["students", "drivers", "coordinators", "vehicles", "pickup-points", "admins", "admin"].map((r) => `/api/organization/${r}/import`);
+    const org = ["students", "drivers", "coordinators", "vehicles", "pickup-points", "admin"].map((r) => `/api/organization/${r}/import`);
     const sa = ["country", "city", "organization/type", "vehicle/type", "organization", "admin"].map((r) => `/api/superadmin/${r}/import`);
     for (const path of org) {
       assert.equal((await req("POST", path, { token: tokens.orgLimited, body: { rows: [{}] } })).status, 403, path);
@@ -254,6 +254,17 @@ describe("Phase 3 routes over HTTP", () => {
     for (const path of sa) {
       assert.equal((await req("POST", path, { token: tokens.superView, body: { rows: [{}] } })).status, 403, path);
     }
+  });
+
+  it("GET /{resource}/template: an xlsx download before /:id, with the import permission", async () => {
+    const get = (path: string, token: string) => fetch(`${base}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+    assert.equal((await get("/api/organization/drivers/template", tokens.orgLimited)).status, 403);
+    assert.equal((await get("/api/superadmin/country/template", tokens.superView)).status, 403);
+    const res = await get("/api/organization/drivers/template", tokens.org);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get("content-type")!, /spreadsheetml\.sheet/);
+    assert.equal(res.headers.get("content-disposition"), 'attachment; filename="drivers-template.xlsx"');
+    assert.equal(Buffer.from(await res.arrayBuffer()).subarray(0, 2).toString(), "PK");
   });
 
   it("parent purchases: history of a linked child with snapshots; 404 for another child", async () => {

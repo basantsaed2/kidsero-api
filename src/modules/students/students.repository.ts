@@ -5,6 +5,10 @@ const studentInclude = {
   zone: { select: { name: true, nameAr: true } },
 } satisfies Prisma.StudentInclude;
 
+const subscribedTo = (organizationId: string): Prisma.StudentWhereInput => ({
+  abonehSubscriptions: { some: { organizationId, status: "accepted" } },
+});
+
 export const studentsRepository = {
   async findMany(
     organizationId: string,
@@ -15,10 +19,12 @@ export const studentsRepository = {
       grade?: string | undefined;
       classroom?: string | undefined;
       zoneId?: string | undefined;
-    }
+    },
+    /** Contract v1.7 §20: the students subscribed to this Aboneh, not those placed in it. */
+    aboneh = false
   ) {
-    const db = forTenant(organizationId);
-    const where: Record<string, unknown> = {};
+    const db = aboneh ? prisma : forTenant(organizationId);
+    const where: Prisma.StudentWhereInput = aboneh ? subscribedTo(organizationId) : {};
     if (opts.grade) where.grade = opts.grade;
     if (opts.classroom) where.classroom = opts.classroom;
     if (opts.zoneId) where.zoneId = opts.zoneId;
@@ -31,17 +37,24 @@ export const studentsRepository = {
     }
 
     const [items, total] = await Promise.all([
-      db.student.findMany({
+      (db as typeof prisma).student.findMany({
         where,
         skip: opts.skip,
         take: opts.take,
         orderBy: { createdAt: "desc" },
         include: studentInclude,
       }),
-      db.student.count({ where }),
+      (db as typeof prisma).student.count({ where }),
     ]);
 
     return { items, total };
+  },
+
+  findSubscribedById(organizationId: string, id: string) {
+    return prisma.student.findFirst({
+      where: { id, ...subscribedTo(organizationId) },
+      include: studentInclude,
+    });
   },
 
   findById(organizationId: string, id: string) {
