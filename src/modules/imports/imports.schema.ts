@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { fileUploadSchema } from "../../core/utils/file-storage";
 import { createAdminSchema } from "../admins/admins.schema";
 import { createCitySchema } from "../cities/cities.schema";
 import { createCountrySchema } from "../countries/countries.schema";
@@ -12,13 +13,26 @@ import { createVehicleSchema } from "../vehicles/vehicles.schema";
 
 export const MAX_IMPORT_ROWS = 500;
 
-/** POST /{resource}/import body . Each row is checked on its own later. */
-export const importBodySchema = z.object({
-  rows: z
-    .array(z.unknown(), { error: "rows must be an array" })
-    .min(1, "rows must not be empty")
-    .max(MAX_IMPORT_ROWS, `At most ${MAX_IMPORT_ROWS} rows`),
-});
+const rowsSchema = z
+  .array(z.unknown(), { error: "rows must be an array" })
+  .min(1, "rows must not be empty")
+  .max(MAX_IMPORT_ROWS, `At most ${MAX_IMPORT_ROWS} rows`);
+
+/**
+ * POST /{resource}/import body: `rows` (contract §15), or `file`, the filled
+ * template as a FileUpload (extension). Each row is checked on its own later.
+ */
+export const importBodySchema = z
+  .object({ rows: rowsSchema.optional(), file: fileUploadSchema.optional() })
+  .superRefine((body, ctx) => {
+    if (body.rows === undefined && body.file === undefined) {
+      ctx.addIssue({ code: "custom", path: ["rows"], message: "Send rows or file" });
+    } else if (body.rows !== undefined && body.file !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["file"], message: "Send rows or file, not both" });
+    }
+  });
+
+export type ImportBody = z.infer<typeof importBodySchema>;
 
 /**
  * Row rules: the create schema of the resource without its file keys, so an

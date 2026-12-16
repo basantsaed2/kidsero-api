@@ -11,12 +11,15 @@ import { pickupPointsService } from "../pickup-points/pickup-points.service";
 import { studentsService } from "../students/students.service";
 import { vehicleTypesService } from "../vehicle-types/vehicle-types.service";
 import { vehiclesService } from "../vehicles/vehicles.service";
-import { importRowSchemas as schemas } from "./imports.schema";
+import { convertRow, loadOptions } from "./imports.cells";
+import { importColumns, ImportResource } from "./imports.columns";
+import { ImportBody, importRowSchemas as schemas } from "./imports.schema";
+import { buildTemplate, readRows } from "./imports.workbook";
 
 export interface ImportResult {
   created: number;
-  /** row = position in `rows`, starting at 1. */
-  failed: Array<{ row: number; errors: ValidationErrorItem[] }>;
+  /** row = position of the record, starting at 1. excelRow = its row number in an uploaded file. */
+  failed: Array<{ row: number; excelRow?: number; errors: ValidationErrorItem[] }>;
 }
 
 /** A blank cell is the same as a missing column. */
@@ -47,31 +50,65 @@ function failureToErrors(err: unknown): ValidationErrorItem[] {
   return [{ field: "row", message: "The row could not be saved, please try it again" }];
 }
 
+type Creators = {
+  [K in ImportResource]: (organizationId: string | null, row: z.infer<(typeof schemas)[K]>) => Promise<unknown>;
+};
+
+/** Organization resources: the controller always passes the organization of the token. */
+const org = (organizationId: string | null) => organizationId as string;
+
+/** Every row goes through the normal create service. */
+const creators: Creators = {
+  // /api/organization
+  students: (o, r) => studentsService.create(org(o), r),
+  drivers: (o, r) => driversService.create(org(o), "driver", r),
+  coordinators: (o, r) => driversService.create(org(o), "coordinator", r),
+  vehicles: (o, r) => vehiclesService.create(org(o), r),
+  pickupPoints: (o, r) => pickupPointsService.create(org(o), r),
+  /** null = super admins. */
+  admins: (o, r) => adminsService.create(o, r),
+
+  // /api/superadmin
+  countries: (_o, r) => countriesService.create(r),
+  cities: (_o, r) => citiesService.create(r),
+  orgTypes: (_o, r) => orgTypesService.create(r),
+  vehicleTypes: (_o, r) => vehicleTypesService.create(r),
+  organizations: (_o, r) => organizationsService.create(r),
+};
+
 /**
  * Contract v1.6 §15: each row is validated and created on its own, one after
  * the other (so a duplicate inside the sheet is found), and a failed row never
  * stops the next ones.
  */
-export async function importRows<S extends z.ZodType>(
-  rows: unknown[],
-  schema: S,
-  create: (input: z.infer<S>) => Promise<unknown>
+export async function importRows(
+  resource: ImportResource,
+  organizationId: string | null,
+  rawRows: unknown[]
 ): Promise<ImportResult> {
+  const columns = importColumns[resource];
+  const schema: z.ZodType = schemas[resource];
+  const create = creators[resource] as (organizationId: string | null, row: unknown) => Promise<unknown>;
+  const rows = rawRows.map((raw) =>
+    raw === null || typeof raw !== "object" || Array.isArray(raw) ? null : withoutBlanks(raw)
+  );
+  const options = await loadOptions(columns, organizationId, (c) => rows.some((row) => row && c.key in row));
+
   const result: ImportResult = { created: 0, failed: [] };
-  for (const [index, raw] of rows.entries()) {
+  for (const [index, input] of rows.entries()) {
     const fail = (errors: ValidationErrorItem[]) => result.failed.push({ row: index + 1, errors });
-    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    if (!input) {
       fail([{ field: "row", message: "The row must be an object" }]);
       continue;
     }
-    const row = withoutBlanks(raw);
+    const { row, errors } = convertRow(columns, options, input);
     const parsed = schema.safeParse(row);
-    if (!parsed.success) {
-      fail(issuesToErrors(parsed.error.issues, row));
+    if (!parsed.success || errors.length > 0) {
+      fail([...errors, ...(parsed.success ? [] : issuesToErrors(parsed.error.issues, row))]);
       continue;
     }
     try {
-      await create(parsed.data);
+      await create(organizationId, parsed.data);
       result.created++;
     } catch (err) {
       fail(failureToErrors(err));
@@ -80,23 +117,21 @@ export async function importRows<S extends z.ZodType>(
   return result;
 }
 
-/** One entry per importable resource; every row goes through the normal create service. */
 export const importsService = {
-  // /api/organization
-  students: (orgId: string, rows: unknown[]) => importRows(rows, schemas.students, (r) => studentsService.create(orgId, r)),
-  drivers: (orgId: string, rows: unknown[]) => importRows(rows, schemas.drivers, (r) => driversService.create(orgId, "driver", r)),
-  coordinators: (orgId: string, rows: unknown[]) =>
-    importRows(rows, schemas.coordinators, (r) => driversService.create(orgId, "coordinator", r)),
-  vehicles: (orgId: string, rows: unknown[]) => importRows(rows, schemas.vehicles, (r) => vehiclesService.create(orgId, r)),
-  pickupPoints: (orgId: string, rows: unknown[]) =>
-    importRows(rows, schemas.pickupPoints, (r) => pickupPointsService.create(orgId, r)),
-  /** organizationId null = super admins. */
-  admins: (orgId: string | null, rows: unknown[]) => importRows(rows, schemas.admins, (r) => adminsService.create(orgId, r)),
+  /** GET /{resource}/template: an Excel sheet whose dropdowns hold the caller's current records. */
+  async template(resource: ImportResource, organizationId: string | null): Promise<Buffer> {
+    const columns = importColumns[resource];
+    return buildTemplate(columns, await loadOptions(columns, organizationId));
+  },
 
-  // /api/superadmin
-  countries: (rows: unknown[]) => importRows(rows, schemas.countries, (r) => countriesService.create(r)),
-  cities: (rows: unknown[]) => importRows(rows, schemas.cities, (r) => citiesService.create(r)),
-  orgTypes: (rows: unknown[]) => importRows(rows, schemas.orgTypes, (r) => orgTypesService.create(r)),
-  vehicleTypes: (rows: unknown[]) => importRows(rows, schemas.vehicleTypes, (r) => vehicleTypesService.create(r)),
-  organizations: (rows: unknown[]) => importRows(rows, schemas.organizations, (r) => organizationsService.create(r)),
+  /** POST /{resource}/import */
+  async import(resource: ImportResource, organizationId: string | null, body: ImportBody): Promise<ImportResult> {
+    if (!body.file) return importRows(resource, organizationId, body.rows ?? []);
+    const sheet = await readRows(body.file.base64, importColumns[resource]);
+    const result = await importRows(resource, organizationId, sheet.map((r) => r.values));
+    return {
+      created: result.created,
+      failed: result.failed.map(({ row, errors }) => ({ row, excelRow: sheet[row - 1]!.excelRow, errors })),
+    };
+  },
 };

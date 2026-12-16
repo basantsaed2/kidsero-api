@@ -14,7 +14,7 @@ export const superadminOrganizationController = {
 
   async getById(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const data = await organizationsService.getById(req.params.id as string);
+      const data = await organizationsService.getSchoolById(req.params.id as string);
       sendSuccess(res, data);
     } catch (err) {
       next(err);

@@ -205,7 +205,7 @@ export const driversService = {
 
     if (await driversRepository.isInUse(organizationId, id)) {
       throw new ConflictError(
-        `${type === "driver" ? "Driver" : "Coordinator"} is assigned to trips and cannot be deleted`
+        `${type === "driver" ? "Driver" : "Coordinator"} is assigned to trips or has recorded activity and cannot be deleted`
       );
     }
 

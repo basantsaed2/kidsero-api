@@ -33,6 +33,7 @@ export const parentsAdminService = {
           id: true,
           name: true,
           phone: true,
+          alternativePhone: true,
           image: true,
           children: {
             orderBy: { createdAt: "asc" },
@@ -67,6 +68,7 @@ export const parentsAdminService = {
         id: p.id,
         name: p.name,
         phone: p.phone,
+        alternativePhone: p.alternativePhone,
         image: fileStorage.getPublicUrl(p.image),
         wallet: {
           amount: moneyToNumber(walletAmount),

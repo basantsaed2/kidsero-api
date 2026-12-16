@@ -8,11 +8,12 @@ import {
 } from "../../../modules/drivers/drivers.schema";
 import { organizationCoordinatorController } from "../controllers/coordinator.controller";
 import { importBodySchema } from "../../../modules/imports/imports.schema";
-import { organizationImportController } from "../controllers/import.controller";
+import { organizationImportController, organizationTemplateController } from "../controllers/import.controller";
 
 const router = Router();
 
 router.get("/", can("coordinators", "view"), validate({ query: driverListQuerySchema }), organizationCoordinatorController.list);
+router.get("/template", can("coordinators", "create"), organizationTemplateController("coordinators"));
 router.post("/import", can("coordinators", "create"), validate({ body: importBodySchema }), organizationImportController("coordinators"));
 router.get("/:id", can("coordinators", "view"), organizationCoordinatorController.getById);
 router.post("/", can("coordinators", "create"), validate({ body: createCoordinatorSchema }), organizationCoordinatorController.create);

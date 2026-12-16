@@ -54,7 +54,7 @@ export const PERMANENT_ERROR_CODES = new Set<string>([
 
 export type PushDb = Pick<
   Prisma.TransactionClient,
-  "parentPushDelivery" | "parentDevice" | "tripStudent" | "studentTransferRequest" | "payment"
+  "parentPushDelivery" | "parentDevice" | "tripStudent" | "studentTransferRequest" | "schoolBusRequest" | "payment"
 >;
 
 export interface PushLogger {
@@ -270,6 +270,24 @@ export class PushDispatcher {
           })
         : [];
     const orgOf = new Map(transfers.map((t) => [t.id, t.toOrganization]));
+
+    // School bus requests: the school's name.
+    const schoolBusIds = [
+      ...new Set(
+        rows.flatMap((r) =>
+          r.notification.alertType === "schoolBusRequest" && r.notification.referenceId
+            ? [r.notification.referenceId]
+            : []
+        )
+      ),
+    ];
+    if (schoolBusIds.length > 0) {
+      const requests = await this.db.schoolBusRequest.findMany({
+        where: { id: { in: schoolBusIds } },
+        select: { id: true, trip: { select: { organization: { select: { name: true, nameAr: true } } } } },
+      });
+      for (const r of requests) orgOf.set(r.id, r.trip.organization);
+    }
 
     // Payment notifications (extension): the paid plan's name from the payment snapshot.
     const paymentIds = [

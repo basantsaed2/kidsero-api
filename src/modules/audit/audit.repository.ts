@@ -14,7 +14,7 @@ export interface AuditActor {
 
 export interface AuditEntry {
   action: string;
-  entityType: "student" | "financial_department" | "payout";
+  entityType: "student" | "financial_department" | "payout" | "driver";
   entityId: string;
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;

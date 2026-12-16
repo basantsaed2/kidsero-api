@@ -19,7 +19,8 @@ export type VisibleAlertType =
   | "arrivedHome"
   | "transferRequest"
   | "paymentApproved"
-  | "paymentRejected";
+  | "paymentRejected"
+  | "schoolBusRequest";
 
 export interface PushTextContext {
   child: string;
@@ -63,6 +64,10 @@ export const PUSH_MESSAGES: Record<
       body: ({ plan, child }) =>
         `تم رفض دفعتك ${plan ? `لاشتراك ${plan}` : `لشحن محفظة ${child}`}. افتح التطبيق لمعرفة السبب`,
     },
+    schoolBusRequest: {
+      title: () => "طلب حافلة المدرسة",
+      body: ({ child, organization }) => `تريد ${organization} إضافة ${child} إلى حافلتها. افتح التطبيق للموافقة أو الرفض`,
+    },
   },
   en: {
     driverComing: {
@@ -97,6 +102,11 @@ export const PUSH_MESSAGES: Record<
       title: () => "Payment rejected",
       body: ({ plan, child }) =>
         `Your payment for ${plan || `${child}'s wallet`} was rejected. Open the app to see the reason`,
+    },
+    schoolBusRequest: {
+      title: () => "School bus request",
+      body: ({ child, organization }) =>
+        `${organization} wants to add ${child} to its bus. Open the app to accept or reject`,
     },
   },
 };
