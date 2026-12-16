@@ -21,6 +21,8 @@ function studentRow(overrides: Record<string, unknown> = {}) {
     zoneId: "z1",
     parentNum: "+2012",
     studentImage: null,
+    parentNum2: null,
+    parentLinks: [],
     walletBalance: new Prisma.Decimal(0),
     createdAt: new Date(),
     updatedAt: new Date(),

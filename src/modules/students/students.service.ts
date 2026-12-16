@@ -28,6 +28,8 @@ function formatStudent(student: {
   classroom: string | null;
   zoneId: string | null;
   parentNum: string;
+  parentNum2: string | null;
+  parentLinks: Array<{ parent: { alternativePhone: string | null } }>;
   studentCode: string;
   studentImage: string | null;
   zone: { name: string; nameAr: string } | null;
@@ -42,9 +44,9 @@ function formatStudent(student: {
     zoneName: student.zone?.name ?? null,
     zoneNameAr: student.zone?.nameAr ?? null,
     parentNum: student.parentNum,
+    parentNum2: student.parentNum2 ?? student.parentLinks[0]?.parent.alternativePhone ?? null,
     studentCode: student.studentCode,
     studentImage: fileStorage.getPublicUrl(student.studentImage),
-    // Contract v1.3 §6.2 (read-only). v1.5: no bracelet field, the bracelet carries studentCode.
     walletBalance: moneyToNumber(student.walletBalance),
   };
 }
@@ -131,6 +133,7 @@ export const studentsService = {
           classroom: input.classroom,
           zoneId: input.zoneId,
           parentNum: input.parentNum,
+          parentNum2: input.parentNum2 ?? null,
           studentImage: imagePath,
         });
 
@@ -175,6 +178,7 @@ export const studentsService = {
     if (input.classroom !== undefined) updateData.classroom = input.classroom;
     if (input.zoneId !== undefined) updateData.zoneId = input.zoneId;
     if (input.parentNum !== undefined) updateData.parentNum = input.parentNum;
+    if (input.parentNum2 !== undefined) updateData.parentNum2 = input.parentNum2;
     if (input.studentImage !== undefined && input.studentImage !== null) {
       updateData.studentImage = nextImage;
     }

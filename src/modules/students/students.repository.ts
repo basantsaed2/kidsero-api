@@ -3,6 +3,13 @@ import { prisma, forTenant } from "../../prisma/client";
 
 const studentInclude = {
   zone: { select: { name: true, nameAr: true } },
+  // Shown as parentNum2 when the school typed none: the first linked parent with an alternative phone.
+  parentLinks: {
+    where: { parent: { alternativePhone: { not: null } } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: 1,
+    select: { parent: { select: { alternativePhone: true } } },
+  },
 } satisfies Prisma.StudentInclude;
 
 const subscribedTo = (organizationId: string): Prisma.StudentWhereInput => ({
@@ -93,6 +100,7 @@ export const studentsRepository = {
       classroom: string;
       zoneId: string;
       parentNum: string;
+      parentNum2: string | null;
       studentImage: string | null;
     }
   ) {
@@ -111,6 +119,7 @@ export const studentsRepository = {
       classroom?: string;
       zoneId?: string;
       parentNum?: string;
+      parentNum2?: string | null;
       studentImage?: string | null;
     }
   ) {

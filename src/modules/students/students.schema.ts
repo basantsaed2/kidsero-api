@@ -10,6 +10,9 @@ export const studentListQuerySchema = z.object({
   zoneId: z.string().trim().min(1).optional(),
 });
 
+/** Extension: optional second parent phone; null clears it. */
+const parentNum2Schema = z.string().trim().min(1, "parentNum2 cannot be empty").max(191).nullable().optional();
+
 /**
  * there is no bracelet field on the student (the bracelet)
  * carries the server-generated studentCode). studentCode and walletBalance are
@@ -21,6 +24,7 @@ export const createStudentSchema = z.object({
   classroom: z.string().trim().min(1, "Classroom is required"),
   zoneId: z.string().trim().min(1, "Zone ID is required"),
   parentNum: z.string().trim().min(1, "Parent phone is required"),
+  parentNum2: parentNum2Schema,
   studentImage: fileUploadSchema.nullable().optional(),
 });
 
@@ -30,6 +34,7 @@ export const updateStudentSchema = z.object({
   classroom: z.string().trim().min(1, "Classroom cannot be empty").optional(),
   zoneId: z.string().trim().min(1, "Zone ID cannot be empty").optional(),
   parentNum: z.string().trim().min(1, "Parent phone cannot be empty").optional(),
+  parentNum2: parentNum2Schema,
   studentImage: fileUploadSchema.nullable().optional(),
 });
 

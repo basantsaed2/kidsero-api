@@ -40,7 +40,7 @@ export type ImportBody = z.infer<typeof importBodySchema>;
  * contract columns are the only accepted names.
  */
 export const importRowSchemas = {
-  students: createStudentSchema.omit({ studentImage: true }).strict(),
+  students: createStudentSchema.omit({ studentImage: true, parentNum2: true }).strict(),
   drivers: createDriverSchema.omit({ licenseImage: true, driverImage: true, nationalIdImage: true }).strict(),
   coordinators: createCoordinatorSchema.omit({ driverImage: true, nationalIdImage: true }).strict(),
   vehicles: createVehicleSchema.omit({ licenseImage: true, busImage: true }).strict(),

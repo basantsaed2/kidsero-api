@@ -324,3 +324,12 @@ fits several records fails its row.
 ## 11. Alternative phone in the super admin parent list
 
 `GET /api/superadmin/parents` items also return `alternativePhone` (string or `null`), next to `phone`. `search` still matches only the name and `phone`.
+
+## 12. Second parent phone on organization students
+
+`parentNum2` (string or `null`) is an optional field of `POST /api/organization/students` and `PUT /students/{id}`. On an
+update, omitting it keeps the stored number and `null` clears it. An empty string returns `400`.
+
+The organization student objects (list, get by id, create and update responses) return it. When the school typed none, they
+return the `alternativePhone` of the first linked parent who saved one, else `null`. A form that sends this value back on an
+update stores it as the school's own number. It is not an import column.

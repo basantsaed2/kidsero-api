@@ -1254,7 +1254,16 @@ A student code may be linked to more than one parent account, so both guardians 
   "name": "Hassan",
   "phone": "+201222222222",
   "password": "123456",
-  "studentCodes": ["STU-0001", "STU-0002"]
+  "students": [
+    {
+      "studentCode": "STU-0001",
+      "studentImage": {
+        "fileName": "ahmed.jpg",
+        "mimeType": "image/jpeg",
+        "base64": "..."
+      }
+    }
+  ]
 }
 ```
 
@@ -1265,7 +1274,7 @@ A student code may be linked to more than one parent account, so both guardians 
 | `password` | string | yes, minimum 6 |
 | `studentCodes` | array of strings | yes, at least one |
 
-Each code must already exist. The parent cannot create a student. An unknown code returns 400, and `errors[].field` is `studentCodes`.
+Each code must already exist. The parent cannot create a student. An unknown code returns 400, and errors[].field is students. studentImage is required for every code. It uses the FileUpload object in section 0.6 (jpeg, jpg, or png, max 5 MB). A missing image returns 400. The saved photo becomes the student image shown to the financial department at payment.
 
 Response 201: the same shape as login (4.2). The children are already linked.
 
@@ -1346,9 +1355,22 @@ The children linked to this parent.
 
 Adds more children after sign up.
 
-`{ "studentCodes": ["STU-0003"] }`
+```json
+{
+  "students": [
+    {
+      "studentCode": "STU-0003",
+      "studentImage": {
+        "fileName": "mona.jpg",
+        "mimeType": "image/jpeg",
+        "base64": "..."
+      }
+    }
+  ]
+}
+```
 
-At least one code. An unknown code returns 400. A code already linked to this parent returns 409. Response: the full children list, same as GET `/children`.
+At least one student. An unknown code returns 400. A code already linked to this parent returns 409. studentImage is required for each code, same rules as signup. Response: the full children list, same as GET /children. image on each child is the photo the parent sent.
 
 #### DELETE `/children/{studentId}`
 
@@ -2075,7 +2097,12 @@ Total is the sum of `variation.price` times `quantity`. The student wallet decre
   "message": "success",
   "data": {
     "id": "pu1",
-    "student": { "id": "s1", "name": "Ahmed", "studentCode": "STU-0001" },
+    "student": {
+      "id": "s1",
+      "name": "Ahmed",
+      "studentCode": "STU-0001",
+      "studentImage": "https://cdn.kidsero.com/uploads/students/s1.jpg"
+    },
     "items": [
       {
         "productId": "prod1",
@@ -2095,6 +2122,8 @@ Total is the sum of `variation.price` times `quantity`. The student wallet decre
   }
 }
 ```
+
+studentImage is the photo the parent uploaded when linking this student code. The department shows it before completing the sale so the cashier can confirm the child is the bracelet owner. It is null only when no parent has linked this code yet.
 
 ### 8.6 Wallet and payout
 
@@ -3028,7 +3057,9 @@ Trips are not imported. A trip is created only from the trip screen.
 
 ### 15. Import rows
 
-The dashboard turns an Excel sheet into JSON and sends that JSON. The file itself is not uploaded. The screen must check the column names before sending. The column names below are the only names the backend accepts. The screen shows these names in the import instructions.
+Before filling a sheet, the user downloads the template for that table. The template is an Excel file whose first row is the column names below, in that order, and it has no data rows. The user fills that file. The screen checks that the uploaded headers are exactly the template headers, then sends the rows as JSON. The filled Excel file is not uploaded. A sheet whose headers do not match the template is not sent.
+
+GET /{resource}/import-template returns that file. Every import in this section has this GET on the same panel. Example: GET /students/import-template and GET /drivers/import-template. The response is the file, not the JSON envelope. Content-Type is application/vnd.openxmlformats-officedocument.spreadsheetml.sheet. The file name is {resource}-import-template.xlsx. The screen offers this download on every import action.
 
 `POST /{resource}/import` on the panel that already creates that resource.
 
@@ -3106,7 +3137,16 @@ Trips, routes, zones, roles, plans, parent plans, payment methods, financial dep
   "phone": "+201222222222",
   "alternativePhone": "+201233333333",
   "password": "123456",
-  "studentCodes": ["STU-0001"]
+  "students": [
+    {
+      "studentCode": "STU-0001",
+      "studentImage": {
+        "fileName": "ahmed.jpg",
+        "mimeType": "image/jpeg",
+        "base64": "..."
+      }
+    }
+  ]
 }
 ```
 
@@ -3115,6 +3155,8 @@ Trips, routes, zones, roles, plans, parent plans, payment methods, financial dep
 `alternativePhone` is optional. Omit it or send `null` when there is none. It does not have to be unique. It cannot be the same value as `phone` (**400**).
 
 `GET /profile` and `PUT /profile` include `alternativePhone`. The parent can change it later. Changing it does not change the login phone. The login phone remains the `phone` field.
+
+Linking a child, on signup and on POST /children, requires a photo for every code. The field is students, not studentCodes. Each item is studentCode plus studentImage. studentImage is the FileUpload object from section 0.6. That photo is the student image returned on POST /pay.
 
 ### 17. Daily purchase limit
 
@@ -3165,7 +3207,7 @@ The invoice object in section 1.10, and the organization `GET /invoice` response
 
 ### Decisions added in v1.6
 
-1. **Import.** Dashboard create-tables accept JSON rows using the column names in section 15. The Excel file stays on the screen. Trips are not imported.
+1. **Import.** The user downloads the Excel template first, fills it, and the screen sends JSON rows only when the headers match that template. Trips are not imported.
 2. **Alternative phone.** It is optional, it is for contact only, and login stays on the main phone.
 3. **Daily limit.** A parent can cap one child’s spending per Cairo calendar day. A sale that would pass the cap is refused in full.
 4. **Invoice note.** The super admin can store a note when generating an invoice. The school can read it.

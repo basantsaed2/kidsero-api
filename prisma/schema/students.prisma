@@ -14,6 +14,8 @@ model Student {
   zoneId              String?                  @map("zone_id")
   zone                Zone?                    @relation(fields: [zoneId], references: [id], onDelete: Restrict)
   parentNum           String                   @map("parent_num")
+  /// Extension: optional second parent phone typed by the school.
+  parentNum2          String?                  @map("parent_num2")
   studentImage        String?                  @map("student_image")
   /// Contract v1.3 §6.2: changed only by a parent charge or a department sale.
   walletBalance       Decimal                  @default(0) @map("wallet_balance") @db.Decimal(12, 2)

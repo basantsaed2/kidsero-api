@@ -10909,6 +10909,7 @@
                           "zoneName": "Nasr City A",
                           "zoneNameAr": "مدينة نصر أ",
                           "parentNum": "+201200000000",
+                          "parentNum2": "+201233333333",
                           "studentCode": "STU-0001",
                           "studentImage": null
                         }
@@ -10997,6 +10998,11 @@
                   "parentNum": {
                     "type": "string"
                   },
+                  "parentNum2": {
+                    "type": "string",
+                    "nullable": true,
+                    "description": "Extension: optional second parent phone; null clears it"
+                  },
                   "studentImage": {
                     "allOf": [
                       {
@@ -11012,7 +11018,8 @@
                 "grade": "3",
                 "classroom": "A",
                 "zoneId": "z-1",
-                "parentNum": "+201200000000"
+                "parentNum": "+201200000000",
+                "parentNum2": "+201233333333"
               }
             }
           }
@@ -11048,6 +11055,7 @@
                       "zoneName": "Nasr City A",
                       "zoneNameAr": "مدينة نصر أ",
                       "parentNum": "+201200000000",
+                      "parentNum2": "+201233333333",
                       "studentCode": "STU-0001",
                       "studentImage": null
                     }
@@ -11153,6 +11161,7 @@
                       "zoneName": "Nasr City A",
                       "zoneNameAr": "مدينة نصر أ",
                       "parentNum": "+201200000000",
+                      "parentNum2": "+201233333333",
                       "studentCode": "STU-0001",
                       "studentImage": null
                     }
@@ -11237,6 +11246,11 @@
                   "parentNum": {
                     "type": "string"
                   },
+                  "parentNum2": {
+                    "type": "string",
+                    "nullable": true,
+                    "description": "Extension: optional second parent phone; null clears it"
+                  },
                   "studentImage": {
                     "allOf": [
                       {
@@ -11284,6 +11298,7 @@
                       "zoneName": "Nasr City A",
                       "zoneNameAr": "مدينة نصر أ",
                       "parentNum": "+201200000000",
+                      "parentNum2": "+201233333333",
                       "studentCode": "STU-0001",
                       "studentImage": null
                     }
@@ -11644,6 +11659,7 @@
                         "zoneName": "Nasr City A",
                         "zoneNameAr": "مدينة نصر أ",
                         "parentNum": "+201200000000",
+                        "parentNum2": "+201233333333",
                         "studentCode": "STU-0001",
                         "studentImage": null
                       }
@@ -34667,6 +34683,7 @@
           "zoneName",
           "zoneNameAr",
           "parentNum",
+          "parentNum2",
           "studentCode",
           "studentImage",
           "walletBalance"
@@ -34698,6 +34715,11 @@
           },
           "parentNum": {
             "type": "string"
+          },
+          "parentNum2": {
+            "type": "string",
+            "nullable": true,
+            "description": "Extension: the number typed by the school; when empty, the alternative phone of the first linked parent who saved one; else null"
           },
           "studentCode": {
             "type": "string",

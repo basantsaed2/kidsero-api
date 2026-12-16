@@ -139,6 +139,8 @@ describe("Phase 7A: Vehicles, Drivers, Coordinators, Students", () => {
         parentNum: data.parentNum,
         studentCode: data.studentCode,
         studentImage: null,
+        parentNum2: null,
+        parentLinks: [],
         walletBalance: new Prisma.Decimal("12.50"),
         zone: { name: "Nasr City", nameAr: "مدينة نصر" },
       };
