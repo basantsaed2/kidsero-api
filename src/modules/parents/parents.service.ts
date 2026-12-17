@@ -14,6 +14,7 @@ import { authService } from "../auth/auth.service";
 import { getTodayDate } from "../trips/trip-dates";
 import { prisma } from "../../prisma/client";
 import { registerParentDevice, removeParentDevice } from "./parent-devices";
+import { formatOrganizationBrand } from "../organizations/organization-brand";
 import { ParentChildRow, ParentTodayRun, parentsRepository } from "./parents.repository";
 import {
   AddChildrenInput,
@@ -240,6 +241,7 @@ export const parentsService = {
           classroom: inOrg ? c.classroom : null,
           organizationName: inOrg ? c.organization!.name : null,
           organizationNameAr: inOrg ? c.organization!.nameAr : null,
+          organization: c.organization && formatOrganizationBrand(c.organization),
           pickupPointId,
         };
       })
@@ -306,6 +308,8 @@ export const parentsService = {
           name: c.name,
           studentCode: c.studentCode,
           image: fileStorage.getPublicUrl(c.studentImage),
+          // The child's school, also when the trips are of an Aboneh organization.
+          organization: c.organization && formatOrganizationBrand(c.organization),
           trips,
         };
       })

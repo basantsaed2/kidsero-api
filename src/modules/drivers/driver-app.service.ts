@@ -6,6 +6,7 @@ import { buildAttendanceEvents } from "../attendance/attendance.service";
 import { fileStorage, replaceFileOnUpdate } from "../../core/utils/file-storage";
 import { buildPaginatedResult, parsePagination } from "../../core/utils/pagination";
 import { enumerateDateRange, getTodayDate } from "../trips/trip-dates";
+import { formatOrganizationBrand } from "../organizations/organization-brand";
 import { driverAppRepository } from "./driver-app.repository";
 import { kickPushDispatch } from "../../services/notifications/push-dispatcher";
 import { UpdateDriverProfileInput } from "./driver-app.schema";
@@ -17,7 +18,7 @@ function formatProfile(driver: {
   nationalId: string;
   driverImage: string | null;
   type: "driver" | "coordinator";
-  organization: { name: string };
+  organization: Parameters<typeof formatOrganizationBrand>[0];
 }) {
   return {
     id: driver.id,
@@ -27,6 +28,7 @@ function formatProfile(driver: {
     image: fileStorage.getPublicUrl(driver.driverImage),
     role: driver.type,
     organizationName: driver.organization.name,
+    organization: formatOrganizationBrand(driver.organization),
   };
 }
 

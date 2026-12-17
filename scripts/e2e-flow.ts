@@ -1204,12 +1204,15 @@ async function main() {
   );
 
   // ── 7. Contract v2: parent app ────────────────────────────────────────────
+  type BrandRes = { id: string; name: string; nameAr: string; logo: string | null };
+  const isOrgBrand = (o: BrandRes | null | undefined) => o?.id === org.id && o.name === `Org ${ts}` && Boolean(o.logo?.startsWith("http"));
   type ParentChildRes = Array<{
     id: string;
     studentCode: string;
     grade: string | null;
     organizationName: string | null;
     organizationNameAr: string | null;
+    organization: BrandRes | null;
     pickupPointId: string | null;
   }>;
   type NotificationPage = {
@@ -1267,10 +1270,25 @@ async function main() {
     request("POST", "/api/parents/children", { token: pB, body: { students: [{ studentCode: zed.studentCode }] } })
   );
 
+  await check("7.5e Organization uploads its logo", 200, () =>
+    request("PUT", "/api/organization/profile", { token: orgToken, body: { logo: fileUpload("org-logo.png") } })
+  );
+  await check<{ organization: BrandRes }>("7.5f Driver profile has the organization logo", 200, () =>
+    request("GET", "/api/drivers/profile", { token: drvToken }),
+    (d) => {
+      if (!isOrgBrand(d.organization)) throw new Error(JSON.stringify(d));
+    }
+  );
+  await check<{ children: Array<{ id: string; organization: BrandRes | null }> }>("7.5g Parent home has the child's organization logo", 200, () =>
+    request("GET", "/api/parents/home", { token: pA }),
+    (d) => {
+      if (!isOrgBrand(d.children.find((c) => c.id === student1.id)?.organization)) throw new Error(JSON.stringify(d));
+    }
+  );
   await check<ParentChildRes>("7.6 Parent A GET /children", 200, () => request("GET", "/api/parents/children", { token: pA }), (d) => {
     if (d.length !== 2) throw new Error(`Expected 2 children, got ${d.length}`);
     const c1 = d.find((c) => c.id === student1.id);
-    if (!c1 || c1.organizationName !== `Org ${ts}` || c1.grade !== s1.grade) throw new Error(JSON.stringify(d));
+    if (!c1 || c1.organizationName !== `Org ${ts}` || !isOrgBrand(c1.organization) || c1.grade !== s1.grade) throw new Error(JSON.stringify(d));
   });
   await checkNegative("7.7a POST /children with a code already linked -> 409", 409, () =>
     request("POST", "/api/parents/children", { token: pB, body: childBody(s1.studentCode) })
@@ -2004,8 +2022,11 @@ async function main() {
       if (d.studentCode !== bracelet || "braceletNfcId" in d) throw new Error(JSON.stringify(d));
     }
   );
-  const fdLogin = await check<{ token: string }>("9.6 Financial department login", 200, () =>
-    request("POST", "/api/financial/login", { body: { phone: fdPhone, password: fdPassword } })
+  const fdLogin = await check<{ token: string; user: { organization: BrandRes } }>("9.6 Financial department login (with the organization logo)", 200, () =>
+    request("POST", "/api/financial/login", { body: { phone: fdPhone, password: fdPassword } }),
+    (d) => {
+      if (!isOrgBrand(d.user.organization)) throw new Error(JSON.stringify(d.user));
+    }
   );
   const fT = fdLogin.token;
   await checkNegative("9.7 Financial token on /api/parents/home -> 403", 403, () => request("GET", "/api/parents/home", { token: fT }));

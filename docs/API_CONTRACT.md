@@ -2,7 +2,7 @@
 
 *Version 1.7 is added at the end of this document. Aboneh is a private bus subscription, separate from a school. A student may be in one school and on Aboneh at the same time.*
 
-*Version 1.6 is added at the end of this document. Spreadsheet import, the parent alternative phone, the daily purchase limit, and the invoice note are specified there.*
+*Version 1.6 is added at the end of this document. Spreadsheet import, the parent alternative phone, the daily purchase limit, the invoice note, and the organization logo on the home screens are specified there.*
 
 *Version 1.5 is added at the end of this document. Wallet top-up no longer uses paymentReference. A manual top-up waits for approval. A gateway top-up is credited only after the Paymob callback.*
 
@@ -3188,12 +3188,25 @@ The sale is not charged and the department balance does not increase. A rejected
 
 The invoice object in section 1.10, and the organization `GET /invoice` response, include `note` as a string or `null`. The organization cannot edit it.
 
+#### Organization logo on the home screens
+
+There is no branding endpoint. The logo already saved on the organization is returned with the data each home screen already loads.
+
+The object is id, name, nameAr, and logo. logo is a URL, or null when the organization has no logo. The apps do not upload a second logo.
+
+GET /home adds organization on each child. A parent with children in different schools gets each school's own logo. GET /children adds the same organization object. When the child is not in a school, organization is null.
+
+GET /profile on the driver app adds organization with id, name, nameAr, and logo. The driver has one organization.
+
+On the financial department app, the login user and GET /profile add logo inside the organization object they already return. The department has one organization.
+
 ### Decisions added in v1.6
 
 1. **Import.** The user downloads the Excel template first, fills it, and the screen sends JSON rows only when the headers match that template. Trips are not imported.
 2. **Alternative phone.** It is optional, it is for contact only, and login stays on the main phone.
 3. **Daily limit.** A parent can cap one child’s spending per Cairo calendar day. A sale that would pass the cap is refused in full.
 4. **Invoice note.** The super admin can store a note when generating an invoice. The school can read it.
+5. **Branding.** No branding endpoint. Parent home and the child list include the child's organization logo. Driver profile and department profile include their organization's logo.
 
 ## KIDSERO API CONTRACT (v1.7)
 

@@ -329,14 +329,14 @@ npm run fcm:test -- <device-fcm-token>
 - **Tests**: `test/modules/payment-methods/`, `test/modules/parent-payments/`, `test/modules/payments/`, `test/core/utils/secret-box.test.ts`, `test/modules/plans/`, `test/modules/parents/payment-notifications.test.ts`, `test/services/notifications/push-payload-payments.test.ts`, `test/panels/phase1-routes.test.ts` (fake `PaymobClient`, in-memory `FakeMoneyDb` with the `default_slot` unique index checked at commit).
 
 ## Contract v1.5 — Bracelet Pay by studentCode
-- **Source**: `docs/API_CONTRACT.md` (converted from `docs/KIDSERO_API_Contract-9.docx`). The source .docx repeats, in every plain run, the Markdown of the text before it; the conversion removes that repetition.
+- **Source**: `docs/API_CONTRACT.md` (converted from `docs/KIDSERO_API_Contract-10.docx`). The source .docx repeats, in every plain run, the Markdown of the text before it; the conversion removes that repetition.
 - **§14A.1 Student**: no bracelet field. `braceletNfcId` is removed from student create, update and responses (an old client sending it is ignored, like other unknown keys on the student bodies). `studentCode` stays server-generated, unique, read-only; `walletBalance` unchanged. The bracelet is programmed with the studentCode as plain NDEF text.
 - **§14A.2 `POST /api/financial/pay`**: body `{ studentCode, items }` (strict: `braceletNfcId` → `400`). The student is found by `studentCode` AND the department's organization (`purchasesRepository.findStudentByCode`); unknown or another organization → `404 "Student not found"`. Every other §8.5 rule and the check order are unchanged.
 - **Migration** `20261209151922_bracelet_student_code`: drops `students.bracelet_nfc_id` and its unique index (bracelets programmed with an old id must be reprogrammed with the studentCode).
 - **Tests**: `test/modules/students/student-bracelet.test.ts`, `test/modules/purchases/purchases.service.test.ts` (studentCode lookup, trim, old key 400, 404 message), `test/panels/phase3-routes.test.ts`.
 
 ## Contract v1.6 — Import, Alternative Phone, Daily Limit, Invoice Note
-- **Source**: `docs/API_CONTRACT.md` §15–18 (converted from `docs/KIDSERO_API_Contract-9.docx`). It is the only contract file; older versions are in the git history. v1.7 (§19–24, Aboneh): see below.
+- **Source**: `docs/API_CONTRACT.md` §15–18 (converted from `docs/KIDSERO_API_Contract-10.docx`). It is the only contract file; older versions are in the git history. v1.7 (§19–24, Aboneh): see below.
 - **Migration** `20261215171500_contract_v16` (additive): `parents.alternative_phone`, `invoices.note`, `purchases.status` (accepted|rejected, default accepted) + `reject_reason`, `students.daily_purchase_limit`, `vehicles.license_image` nullable.
 - **§15 Import** (`src/modules/imports/`): `POST /{resource}/import { rows }` (1–500), permission `create` of the resource. Organization: students, drivers, coordinators, vehicles, pickup-points, admins. Super admin: country, city, organization/type, vehicle/type, organization, admin. Row schema = the create schema without its file keys, strict; each row goes through the normal create service, one after the other. Response `200 { created, failed: [{ row, errors }] }`, `row` starts at 1. Imported drivers and vehicles have `licenseImage: null` until edited (the create endpoints still require it).
 - **Excel template + upload** *(extension, `docs/CONTRACT_EXTENSIONS.md` §10)*: `GET /{resource}/template` next to every `/import` (before `/:id`, same `create` permission) and `POST /{resource}/import { file }` (FileUpload, .xlsx, 2 MB) as an alternative to `{ rows }`. Columns are defined once in `imports.columns.ts` (a test keeps them equal to `importRowSchemas`); list columns show names, and `imports.options.ts` turns a label, a name (en/ar) or an id into the id for both file and JSON rows. `imports.workbook.ts` (exceljs) builds and reads the file; keep its unpacked-size check and `ignoreNodes` (untrusted files).
@@ -349,12 +349,17 @@ npm run fcm:test -- <device-fcm-token>
 - **Tests**: `test/modules/imports/`, `test/modules/purchase-limits/`, `test/modules/parents/alternative-phone.test.ts`, `test/modules/invoices/invoice-note.test.ts`, `test/panels/phase3-routes.test.ts`.
 
 ## Contract file 9 — Signup Without Children, Photo Link, Scan / Pay / Reject
-- **Source**: `docs/API_CONTRACT.md` §4.1, §4.5, §8.5, §16 (from `docs/KIDSERO_API_Contract-9.docx`). The signup table still lists `studentCodes`; the text (no child at signup) wins.
+- **Source**: `docs/API_CONTRACT.md` §4.1, §4.5, §8.5, §16 (from `docs/KIDSERO_API_Contract-10.docx`). The signup table still lists `studentCodes`; the text (no child at signup) wins.
 - **Signup** links no child; an old client's `studentCodes` is ignored. **`POST /api/parents/children`** `{ students: [{ studentCode, studentImage }] }` is the only way to link: photo required per child, errors on field `students` (or `students.<i>.studentImage`). Photos are saved first, then `parentsRepository.linkChildren` locks the student rows and writes links + `student_image` in one transaction; replaced files are deleted after the commit, new ones when it fails.
 - **Bracelet** (`/api/financial/pay`): `POST /scan` (read only, returns the student with `studentImage`), `POST /` (unchanged charge; the response gains `status` and `student.studentImage`), `POST /reject` (no money, no purchase; `braceletUsedByOther` notification + push for every linked parent, trip fields and `referenceId` null).
 - **Migration** `*_bracelet_used_by_other` (additive: alert type).
 - **Template path**: the contract names `GET /{resource}/import-template`; by decision the API keeps `GET /{resource}/template` (`docs/CONTRACT_EXTENSIONS.md` §10).
 - **Tests**: `test/modules/parents/link-children.test.ts`, `test/modules/purchases/purchases.service.test.ts`, `test/panels/phase3-routes.test.ts`.
+
+## Contract file 10 — Organization Logo on the Home Screens
+- **Source**: `docs/API_CONTRACT.md` §18 "Organization logo on the home screens" (the only change from file 9). No branding endpoint, no migration.
+- `organization { id, name, nameAr, logo }` (`organizationBrandSelect` / `formatOrganizationBrand`, `src/modules/organizations/organization-brand.ts`): every child of `GET /api/parents/home` and `/children` (the child's school, `null` without one, never the Aboneh), `GET|PUT /api/drivers/profile`, and the financial login user and profile (which gain `logo`). `organizationName` / `organizationNameAr` stay.
+- **Tests**: `test/modules/parents/parents.test.ts`, `test/modules/drivers/driver-profile.test.ts`, `test/panels/phase3-routes.test.ts`.
 
 ## Contract v1.7 — Aboneh
 - **Source**: `docs/API_CONTRACT.md` §19–24. Migration `20261215171600_contract_v17_aboneh` (additive; also inserts the built-in organization type `code = aboneh`).

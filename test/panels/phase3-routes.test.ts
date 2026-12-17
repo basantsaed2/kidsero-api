@@ -8,6 +8,7 @@ import jwt from "jsonwebtoken";
 import app from "../../src/app";
 import { env } from "../../src/config/env";
 import { _resetIdempotencyInFlight } from "../../src/core/middlewares/idempotency.middleware";
+import { fileStorage } from "../../src/core/utils/file-storage";
 import { FakeFinanceDb } from "../helpers/fake-finance-db";
 import { money, seedFinance } from "../helpers/finance-seed";
 
@@ -83,6 +84,7 @@ describe("Phase 3 routes over HTTP", () => {
     assert.equal(wrong.status, 401);
     assert.equal(unknown.body.message, wrong.body.message);
 
+    db.t("Organization").find((o) => o.id === "oA")!.logo = "organizations/oA.png";
     const ok = await req("POST", "/api/financial/login", { body: { phone: "+201000000001", password: "123456" } });
     assert.equal(ok.status, 200);
     assert.deepEqual(ok.body.data.user, {
@@ -92,7 +94,7 @@ describe("Phase 3 routes over HTTP", () => {
       phone: "+201000000001",
       logo: null,
       isOutsource: false,
-      organization: { id: "oA", name: "Future School", nameAr: "مدرسة المستقبل" },
+      organization: { id: "oA", name: "Future School", nameAr: "مدرسة المستقبل", logo: fileStorage.getPublicUrl("organizations/oA.png") },
     });
     const decoded = jwt.decode(ok.body.data.token) as Record<string, unknown>;
     assert.deepEqual([decoded.sub, decoded.panel, decoded.organizationId], ["dIn", "financial", "oA"]);

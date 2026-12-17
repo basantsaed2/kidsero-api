@@ -380,6 +380,7 @@ const examples = {
     image: "http://localhost:3000/uploads/drivers/drv.png",
     role: "driver",
     organizationName: "Future School",
+    organization: { id: "o-1", name: "Future School", nameAr: "مدرسة المستقبل", logo: "http://localhost:3000/uploads/organizations/logo.png" },
   },
   driverTripItem: {
     id: "run-1",
@@ -518,6 +519,7 @@ const examples = {
     classroom: "A",
     organizationName: "Future School",
     organizationNameAr: "مدرسة المستقبل",
+    organization: { id: "o-1", name: "Future School", nameAr: "مدرسة المستقبل", logo: "http://localhost:3000/uploads/organizations/logo.png" },
     pickupPointId: "p-3",
   },
   parentHome: {
@@ -527,6 +529,7 @@ const examples = {
         name: "Ahmed",
         studentCode: "STU-0001",
         image: "http://localhost:3000/uploads/students/s1.png",
+        organization: { id: "o-1", name: "Future School", nameAr: "مدرسة المستقبل", logo: "http://localhost:3000/uploads/organizations/logo.png" },
         trips: [
           {
             id: "run-1",
@@ -1317,6 +1320,16 @@ const components: JsonObject = {
         token: { type: "string" },
       },
     },
+    OrganizationBrand: {
+      type: "object",
+      required: ["id", "name", "nameAr", "logo"],
+      properties: {
+        id: { type: "string" },
+        name: { type: "string" },
+        nameAr: { type: "string" },
+        logo: { type: "string", format: "uri", nullable: true },
+      },
+    },
     ParentChild: {
       type: "object",
       required: [
@@ -1328,6 +1341,7 @@ const components: JsonObject = {
         "classroom",
         "organizationName",
         "organizationNameAr",
+        "organization",
         "pickupPointId",
       ],
       properties: {
@@ -1339,6 +1353,7 @@ const components: JsonObject = {
         classroom: { type: "string", nullable: true },
         organizationName: { type: "string", nullable: true },
         organizationNameAr: { type: "string", nullable: true },
+        organization: { nullable: true, allOf: [ref("OrganizationBrand")], description: "The child's school; null when the child is in no school" },
         pickupPointId: { type: "string", nullable: true },
       },
     },
@@ -1402,12 +1417,13 @@ const components: JsonObject = {
           type: "array",
           items: {
             type: "object",
-            required: ["id", "name", "studentCode", "image", "trips"],
+            required: ["id", "name", "studentCode", "image", "organization", "trips"],
             properties: {
               id: { type: "string" },
               name: { type: "string" },
               studentCode: { type: "string" },
               image: { type: "string", format: "uri", nullable: true },
+              organization: { nullable: true, allOf: [ref("OrganizationBrand")], description: "The child's school; null when the child is in no school" },
               trips: { type: "array", items: ref("ParentHomeTrip") },
             },
           },
@@ -1518,7 +1534,7 @@ const components: JsonObject = {
     },
     DriverProfile: {
       type: "object",
-      required: ["id", "name", "phone", "nationalId", "image", "role", "organizationName"],
+      required: ["id", "name", "phone", "nationalId", "image", "role", "organizationName", "organization"],
       properties: {
         id: { type: "string", readOnly: true },
         name: { type: "string" },
@@ -1527,6 +1543,7 @@ const components: JsonObject = {
         image: { type: "string", format: "uri", nullable: true, readOnly: true },
         role: { type: "string", enum: ["driver", "coordinator"], readOnly: true },
         organizationName: { type: "string", readOnly: true },
+        organization: ref("OrganizationBrand"),
       },
     },
     DriverTripListItem: {
@@ -4794,7 +4811,7 @@ const paths: JsonObject = {
       phone: { type: "string" },
       logo: { type: "string", format: "uri", nullable: true },
       isOutsource: { type: "boolean" },
-      organization: { type: "object", required: ["id", "name", "nameAr"], properties: namePair },
+      organization: ref("OrganizationBrand"),
     },
   };
   schemas.Payout = {
@@ -4948,7 +4965,7 @@ const paths: JsonObject = {
     phone: "+201011112222",
     logo: null,
     isOutsource: true,
-    organization: orgRef,
+    organization: { ...orgRef, logo: "https://cdn.kidsero.com/uploads/organizations/o1.png" },
   };
   const payoutExample = {
     id: "po1",

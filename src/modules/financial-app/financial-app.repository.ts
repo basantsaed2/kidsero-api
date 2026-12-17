@@ -1,8 +1,9 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../prisma/client";
+import { organizationBrandSelect } from "../organizations/organization-brand";
 
 export const financialProfileInclude = {
-  organization: { select: { id: true, name: true, nameAr: true } },
+  organization: { select: organizationBrandSelect },
 } satisfies Prisma.FinancialDepartmentInclude;
 
 export const financialAppRepository = {

@@ -7,6 +7,7 @@
  */
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../prisma/client";
+import { organizationBrandSelect } from "../organizations/organization-brand";
 import { DeviceInput, registerParentDeviceSafely } from "./parent-devices";
 
 const childSelect = {
@@ -17,7 +18,7 @@ const childSelect = {
   grade: true,
   classroom: true,
   organizationId: true,
-  organization: { select: { name: true, nameAr: true } },
+  organization: { select: organizationBrandSelect },
   // Contract v1.7: the Aboneh organizations the child also rides with.
   abonehSubscriptions: { where: { status: "accepted" }, select: { organizationId: true } },
 } satisfies Prisma.StudentSelect;

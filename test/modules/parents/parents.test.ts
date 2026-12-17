@@ -23,6 +23,7 @@ import {
 } from "../../../src/services/notifications/parent-notifications";
 import { ParentTodayRun, parentsRepository } from "../../../src/modules/parents/parents.repository";
 import { formatHomeTrip, parentsService } from "../../../src/modules/parents/parents.service";
+import { fileStorage } from "../../../src/core/utils/file-storage";
 import { parentSignupSchema } from "../../../src/modules/parents/parents.schema";
 
 // ── helpers ─────────────────────────────────────────────────────────────────
@@ -371,9 +372,33 @@ describe("Parent app service", () => {
         classroom: null,
         organizationName: null,
         organizationNameAr: null,
+        organization: null,
         pickupPointId: null,
       },
     ]);
+  });
+
+  it("GET /children and /home: each child has its own school with the logo URL; null without a school", async () => {
+    const child = (id: string, organization: { id: string; name: string; nameAr: string; logo: string | null } | null) => ({
+      id, name: id, studentCode: id, studentImage: null, grade: "3", classroom: "A",
+      organizationId: organization?.id ?? null, organization, abonehSubscriptions: [],
+    });
+    parentsRepository.findChildren = (async () => [
+      child("s1", { id: "o1", name: "Future", nameAr: "المستقبل", logo: "organizations/o1.png" }),
+      child("s2", { id: "o2", name: "Nile", nameAr: "النيل", logo: null }),
+      child("s3", null),
+    ]) as unknown as typeof parentsRepository.findChildren;
+    parentsRepository.ensureTodayRuns = (async () => undefined) as unknown as typeof parentsRepository.ensureTodayRuns;
+    parentsRepository.findTodayPickupPointId = (async () => null) as unknown as typeof parentsRepository.findTodayPickupPointId;
+    parentsRepository.findTodayRunsForStudent = (async () => []) as unknown as typeof parentsRepository.findTodayRunsForStudent;
+
+    const expected = [
+      { id: "o1", name: "Future", nameAr: "المستقبل", logo: fileStorage.getPublicUrl("organizations/o1.png") },
+      { id: "o2", name: "Nile", nameAr: "النيل", logo: null },
+      null,
+    ];
+    assert.deepEqual((await parentsService.listChildren("par-1")).map((c) => c.organization), expected);
+    assert.deepEqual((await parentsService.getHome("par-1")).children.map((c) => c.organization), expected);
   });
 
   it("GET /notifications: a studentId not linked to this parent → 404; queries are bounded by parentId", async () => {

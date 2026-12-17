@@ -1,4 +1,5 @@
 import { TokenPanel } from "@prisma/client";
+import { organizationBrandSelect } from "../organizations/organization-brand";
 import { prisma } from "../../prisma/client";
 
 export const authRepository = {
@@ -49,7 +50,7 @@ export const authRepository = {
   findFinancialDepartmentByPhone(phone: string) {
     return prisma.financialDepartment.findUnique({
       where: { phone },
-      include: { organization: { select: { id: true, name: true, nameAr: true, status: true } } },
+      include: { organization: { select: { ...organizationBrandSelect, status: true } } },
     });
   },
 

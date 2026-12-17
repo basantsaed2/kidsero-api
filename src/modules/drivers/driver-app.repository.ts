@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { AttendanceOutcome, applyAfternoonStartList } from "../attendance/attendance.service";
 import { Prisma } from "@prisma/client";
 import { ConflictError } from "../../core/errors/app-error";
+import { organizationBrandSelect } from "../organizations/organization-brand";
 import { prisma, forTenant } from "../../prisma/client";
 import { createParentNotifications } from "../../services/notifications/parent-notifications";
 
@@ -85,7 +86,7 @@ export const driverAppRepository = {
     return prisma.driver.findUnique({
       where: { id: driverId },
       include: {
-        organization: { select: { name: true } },
+        organization: { select: organizationBrandSelect },
       },
     });
   },
@@ -111,7 +112,7 @@ export const driverAppRepository = {
       where: { id: driverId },
       data,
       include: {
-        organization: { select: { name: true } },
+        organization: { select: organizationBrandSelect },
       },
     });
   },

@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { fileStorage } from "../../core/utils/file-storage";
 import { moneyToNumber } from "../../core/utils/money";
+import { formatOrganizationBrand } from "../organizations/organization-brand";
 
 /** User object of the financial app (contract v1.3 §8.1). */
 export function formatFinancialUser(d: {
@@ -10,7 +11,7 @@ export function formatFinancialUser(d: {
   phone: string;
   logo: string | null;
   isOutsource: boolean;
-  organization: { id: string; name: string; nameAr: string };
+  organization: Parameters<typeof formatOrganizationBrand>[0];
 }) {
   return {
     id: d.id,
@@ -19,7 +20,7 @@ export function formatFinancialUser(d: {
     phone: d.phone,
     logo: fileStorage.getPublicUrl(d.logo),
     isOutsource: d.isOutsource,
-    organization: { id: d.organization.id, name: d.organization.name, nameAr: d.organization.nameAr },
+    organization: formatOrganizationBrand(d.organization),
   };
 }
 
