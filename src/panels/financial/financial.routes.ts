@@ -7,7 +7,7 @@ import { financialLoginSchema } from "../../modules/financial-app/financial-app.
 import { financialAuthController } from "./controllers/auth.controller";
 import protectedRoutes from "./routes";
 
-/** Financial department app (contract v1.3 Part 8): /api/financial. */
+/** Financial department app : /api/financial. */
 const router = Router();
 
 router.post("/login", loginRateLimiter, validate({ body: financialLoginSchema }), financialAuthController.login);
