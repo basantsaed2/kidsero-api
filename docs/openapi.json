@@ -15255,7 +15255,13 @@
                       "nationalId": "29901011234567",
                       "image": "http://localhost:3000/uploads/drivers/drv.png",
                       "role": "driver",
-                      "organizationName": "Future School"
+                      "organizationName": "Future School",
+                      "organization": {
+                        "id": "o-1",
+                        "name": "Future School",
+                        "nameAr": "مدرسة المستقبل",
+                        "logo": "http://localhost:3000/uploads/organizations/logo.png"
+                      }
                     }
                   }
                 }
@@ -15366,7 +15372,13 @@
                       "nationalId": "29901011234567",
                       "image": "http://localhost:3000/uploads/drivers/drv.png",
                       "role": "driver",
-                      "organizationName": "Future School"
+                      "organizationName": "Future School",
+                      "organization": {
+                        "id": "o-1",
+                        "name": "Future School",
+                        "nameAr": "مدرسة المستقبل",
+                        "logo": "http://localhost:3000/uploads/organizations/logo.png"
+                      }
                     }
                   }
                 }
@@ -17289,6 +17301,12 @@
                         "classroom": "A",
                         "organizationName": "Future School",
                         "organizationNameAr": "مدرسة المستقبل",
+                        "organization": {
+                          "id": "o-1",
+                          "name": "Future School",
+                          "nameAr": "مدرسة المستقبل",
+                          "logo": "http://localhost:3000/uploads/organizations/logo.png"
+                        },
                         "pickupPointId": "p-3"
                       }
                     ]
@@ -17411,6 +17429,12 @@
                         "classroom": "A",
                         "organizationName": "Future School",
                         "organizationNameAr": "مدرسة المستقبل",
+                        "organization": {
+                          "id": "o-1",
+                          "name": "Future School",
+                          "nameAr": "مدرسة المستقبل",
+                          "logo": "http://localhost:3000/uploads/organizations/logo.png"
+                        },
                         "pickupPointId": "p-3"
                       }
                     ]
@@ -17598,6 +17622,12 @@
                           "name": "Ahmed",
                           "studentCode": "STU-0001",
                           "image": "http://localhost:3000/uploads/students/s1.png",
+                          "organization": {
+                            "id": "o-1",
+                            "name": "Future School",
+                            "nameAr": "مدرسة المستقبل",
+                            "logo": "http://localhost:3000/uploads/organizations/logo.png"
+                          },
                           "trips": [
                             {
                               "id": "run-1",
@@ -23675,7 +23705,8 @@
                         "organization": {
                           "id": "o1",
                           "name": "Green School",
-                          "nameAr": "مدرسة الخضراء"
+                          "nameAr": "مدرسة الخضراء",
+                          "logo": "https://cdn.kidsero.com/uploads/organizations/o1.png"
                         }
                       }
                     }
@@ -23820,7 +23851,8 @@
                       "organization": {
                         "id": "o1",
                         "name": "Green School",
-                        "nameAr": "مدرسة الخضراء"
+                        "nameAr": "مدرسة الخضراء",
+                        "logo": "https://cdn.kidsero.com/uploads/organizations/o1.png"
                       }
                     }
                   }
@@ -23929,7 +23961,8 @@
                       "organization": {
                         "id": "o1",
                         "name": "Green School",
-                        "nameAr": "مدرسة الخضراء"
+                        "nameAr": "مدرسة الخضراء",
+                        "logo": "https://cdn.kidsero.com/uploads/organizations/o1.png"
                       }
                     }
                   }
@@ -35522,6 +35555,31 @@
           }
         }
       },
+      "OrganizationBrand": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "nameAr",
+          "logo"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "logo": {
+            "type": "string",
+            "format": "uri",
+            "nullable": true
+          }
+        }
+      },
       "ParentChild": {
         "type": "object",
         "required": [
@@ -35533,6 +35591,7 @@
           "classroom",
           "organizationName",
           "organizationNameAr",
+          "organization",
           "pickupPointId"
         ],
         "properties": {
@@ -35565,6 +35624,15 @@
           "organizationNameAr": {
             "type": "string",
             "nullable": true
+          },
+          "organization": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OrganizationBrand"
+              }
+            ],
+            "description": "The child's school; null when the child is in no school"
           },
           "pickupPointId": {
             "type": "string",
@@ -35713,6 +35781,7 @@
                 "name",
                 "studentCode",
                 "image",
+                "organization",
                 "trips"
               ],
               "properties": {
@@ -35729,6 +35798,15 @@
                   "type": "string",
                   "format": "uri",
                   "nullable": true
+                },
+                "organization": {
+                  "nullable": true,
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationBrand"
+                    }
+                  ],
+                  "description": "The child's school; null when the child is in no school"
                 },
                 "trips": {
                   "type": "array",
@@ -36017,7 +36095,8 @@
           "nationalId",
           "image",
           "role",
-          "organizationName"
+          "organizationName",
+          "organization"
         ],
         "properties": {
           "id": {
@@ -36051,6 +36130,9 @@
           "organizationName": {
             "type": "string",
             "readOnly": true
+          },
+          "organization": {
+            "$ref": "#/components/schemas/OrganizationBrand"
           }
         }
       },
@@ -37794,23 +37876,7 @@
             "type": "boolean"
           },
           "organization": {
-            "type": "object",
-            "required": [
-              "id",
-              "name",
-              "nameAr"
-            ],
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "nameAr": {
-                "type": "string"
-              }
-            }
+            "$ref": "#/components/schemas/OrganizationBrand"
           }
         }
       },
