@@ -1,50 +1,30 @@
-import { NextFunction, Request, Response } from "express";
+import { handler } from "../../../core/utils/handler";
 import { sendCreated, sendSuccess } from "../../../core/utils/response";
 import { orgTypesService } from "../../../modules/org-types/org-types.service";
 
 export const superadminOrgTypeController = {
-  async list(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const data = await orgTypesService.list(req.query);
-      sendSuccess(res, data);
-    } catch (err) {
-      next(err);
-    }
-  },
+  list: handler(async (req, res) => {
+    const data = await orgTypesService.list(req.query);
+    sendSuccess(res, data);
+  }),
 
-  async getById(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const data = await orgTypesService.getById(req.params.id as string);
-      sendSuccess(res, data);
-    } catch (err) {
-      next(err);
-    }
-  },
+  getById: handler(async (req, res) => {
+    const data = await orgTypesService.getById(req.params.id as string);
+    sendSuccess(res, data);
+  }),
 
-  async create(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const data = await orgTypesService.create(req.body);
-      sendCreated(res, data);
-    } catch (err) {
-      next(err);
-    }
-  },
+  create: handler(async (req, res) => {
+    const data = await orgTypesService.create(req.body);
+    sendCreated(res, data);
+  }),
 
-  async update(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const data = await orgTypesService.update(req.params.id as string, req.body);
-      sendSuccess(res, data);
-    } catch (err) {
-      next(err);
-    }
-  },
+  update: handler(async (req, res) => {
+    const data = await orgTypesService.update(req.params.id as string, req.body);
+    sendSuccess(res, data);
+  }),
 
-  async remove(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const data = await orgTypesService.remove(req.params.id as string);
-      sendSuccess(res, data);
-    } catch (err) {
-      next(err);
-    }
-  },
+  remove: handler(async (req, res) => {
+    const data = await orgTypesService.remove(req.params.id as string);
+    sendSuccess(res, data);
+  }),
 };

@@ -1,14 +1,8 @@
-import { Request } from "express";
-import { UnauthorizedError } from "../../../core/errors/app-error";
 import { handler } from "../../../core/utils/handler";
 import { sendFile, sendSuccess } from "../../../core/utils/response";
 import { importsService } from "../../../modules/imports/imports.service";
 import { XLSX_MIME } from "../../../modules/imports/imports.workbook";
-
-function getOrgId(req: Request): string {
-  if (!req.user?.organizationId) throw new UnauthorizedError("Organization context required");
-  return req.user.organizationId;
-}
+import { getOrgId } from "./context";
 
 type OrgImport = "students" | "drivers" | "coordinators" | "vehicles" | "pickupPoints" | "admins";
 

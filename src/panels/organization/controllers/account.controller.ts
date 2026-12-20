@@ -1,5 +1,6 @@
-import { NextFunction, Request, Response } from "express";
+import { Request } from "express";
 import { UnauthorizedError } from "../../../core/errors/app-error";
+import { handler } from "../../../core/utils/handler";
 import { sendSuccess } from "../../../core/utils/response";
 import { OrgCaller, orgAccountService } from "../../../modules/org-account/org-account.service";
 
@@ -11,19 +12,11 @@ export function orgCaller(req: Request): OrgCaller {
 
 /** GET|PUT /api/organization/account (extension): the logged-in user's own account. */
 export const organizationAccountController = {
-  async get(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      sendSuccess(res, await orgAccountService.getAccount(orgCaller(req)));
-    } catch (err) {
-      next(err);
-    }
-  },
+  get: handler(async (req, res) => {
+    sendSuccess(res, await orgAccountService.getAccount(orgCaller(req)));
+  }),
 
-  async update(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      sendSuccess(res, await orgAccountService.updateAccount(orgCaller(req), req.body));
-    } catch (err) {
-      next(err);
-    }
-  },
+  update: handler(async (req, res) => {
+    sendSuccess(res, await orgAccountService.updateAccount(orgCaller(req), req.body));
+  }),
 };

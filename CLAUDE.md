@@ -5,7 +5,7 @@
 - `src/panels/<panel>/routes/index.ts` mounts all module routers (e.g. `router.use("/role", roleRoutes)`).
 - `src/panels/<panel>/<panel>.routes.ts` stays tiny: unauthenticated `POST /login` first (with `loginRateLimiter`), then `authenticate` + `requirePanel("<panel>")` once, then the protected `routes/index.ts` router.
 - Static paths (`/permissions`, `/types`, `/history`, `/existing`, `/add-existing`, `/invoice/:orgId`, `/generate-invoice/:orgId`, etc.) MUST be registered BEFORE `/:id`.
-- Controllers stay in `src/panels/<panel>/controllers/`, one per module.
+- Controllers stay in `src/panels/<panel>/controllers/`, one per module. Every async method is `name: handler(async (req, res) => { ... })` (`src/core/utils/handler.ts`), no hand-written `try/catch → next(err)`. JWT context comes from the panel's `controllers/context.ts` (`getOrgId`, `getDriverContext`, `getParentId`, `getDepartment`), never a local copy.
 
 ## Architecture & Cleanup Rules
 - `src/modules/<name>/` holds business logic once (`schema`, `repository`, `service`).

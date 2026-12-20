@@ -1,15 +1,10 @@
 import { Request } from "express";
-import { UnauthorizedError } from "../../../core/errors/app-error";
 import { handler } from "../../../core/utils/handler";
 import { sendCreated, sendSuccess } from "../../../core/utils/response";
 import { financialDepartmentsService } from "../../../modules/financial-departments/financial-departments.service";
 import { PayoutListQuery } from "../../../modules/payouts/payouts.schema";
 import { payoutsService } from "../../../modules/payouts/payouts.service";
-
-function getOrgId(req: Request): string {
-  if (!req.user?.organizationId) throw new UnauthorizedError("Organization context required");
-  return req.user.organizationId;
-}
+import { getOrgId } from "./context";
 
 const id = (req: Request) => req.params.id as string;
 

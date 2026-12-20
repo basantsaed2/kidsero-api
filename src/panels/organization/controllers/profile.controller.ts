@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from "express";
-import { ForbiddenError, UnauthorizedError } from "../../../core/errors/app-error";
+import { ForbiddenError } from "../../../core/errors/app-error";
+import { handler } from "../../../core/utils/handler";
 import { sendSuccess } from "../../../core/utils/response";
 import { organizationsService } from "../../../modules/organizations/organizations.service";
 import {
@@ -8,19 +9,12 @@ import {
   OWNER_ONLY_MESSAGE,
 } from "../../../modules/org-account/org-account.service";
 import { orgCaller } from "./account.controller";
+import { getOrgId } from "./context";
 
 export const organizationProfileController = {
-  async get(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      if (!req.user?.organizationId) {
-        throw new UnauthorizedError("Organization context required");
-      }
-      const data = await organizationsService.getById(req.user.organizationId);
-      sendSuccess(res, data);
-    } catch (err) {
-      next(err);
-    }
-  },
+  get: handler(async (req, res) => {
+    sendSuccess(res, await organizationsService.getById(getOrgId(req)));
+  }),
 
   /** Before validation: a sub-admin gets 403 whatever the body is. */
   ownerOnly(req: Request, _res: Response, next: NextFunction): void {
@@ -33,11 +27,7 @@ export const organizationProfileController = {
   },
 
   /** PUT /api/organization/profile (extension, owner only). */
-  async update(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      sendSuccess(res, await orgAccountService.updateProfile(orgCaller(req), req.body));
-    } catch (err) {
-      next(err);
-    }
-  },
+  update: handler(async (req, res) => {
+    sendSuccess(res, await orgAccountService.updateProfile(orgCaller(req), req.body));
+  }),
 };

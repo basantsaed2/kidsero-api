@@ -1,41 +1,25 @@
-import { NextFunction, Request, Response } from "express";
+import { handler } from "../../../core/utils/handler";
 import { sendCreated, sendSuccess } from "../../../core/utils/response";
 import { settingsService } from "../../../modules/settings/settings.service";
 
 export const superadminSettingsController = {
-  async get(_req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const data = await settingsService.get();
-      sendSuccess(res, data);
-    } catch (err) {
-      next(err);
-    }
-  },
+  get: handler(async (_req, res) => {
+    const data = await settingsService.get();
+    sendSuccess(res, data);
+  }),
 
-  async create(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const data = await settingsService.create(req.body);
-      sendCreated(res, data);
-    } catch (err) {
-      next(err);
-    }
-  },
+  create: handler(async (req, res) => {
+    const data = await settingsService.create(req.body);
+    sendCreated(res, data);
+  }),
 
-  async update(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const data = await settingsService.update(req.body);
-      sendSuccess(res, data);
-    } catch (err) {
-      next(err);
-    }
-  },
+  update: handler(async (req, res) => {
+    const data = await settingsService.update(req.body);
+    sendSuccess(res, data);
+  }),
 
-  async reset(_req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const data = await settingsService.reset();
-      sendSuccess(res, data);
-    } catch (err) {
-      next(err);
-    }
-  },
+  reset: handler(async (_req, res) => {
+    const data = await settingsService.reset();
+    sendSuccess(res, data);
+  }),
 };

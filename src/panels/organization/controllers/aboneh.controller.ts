@@ -1,5 +1,4 @@
 import { Request } from "express";
-import { UnauthorizedError } from "../../../core/errors/app-error";
 import { handler } from "../../../core/utils/handler";
 import { sendCreated, sendSuccess } from "../../../core/utils/response";
 import { SubscriptionRequestListQuery } from "../../../modules/aboneh/aboneh-subscriptions.schema";
@@ -7,11 +6,7 @@ import { abonehSubscriptionsService } from "../../../modules/aboneh/aboneh-subsc
 import { driverWalletsService } from "../../../modules/driver-wallets/driver-wallets.service";
 import { RideOfferListQuery } from "../../../modules/ride-offers/ride-offers.schema";
 import { rideOffersService } from "../../../modules/ride-offers/ride-offers.service";
-
-function getOrgId(req: Request): string {
-  if (!req.user?.organizationId) throw new UnauthorizedError("Organization context required");
-  return req.user.organizationId;
-}
+import { getOrgId } from "./context";
 
 const idOf = (req: Request) => req.params.id as string;
 

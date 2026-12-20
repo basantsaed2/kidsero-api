@@ -1,74 +1,42 @@
-import { NextFunction, Request, Response } from "express";
+import { handler } from "../../../core/utils/handler";
 import { sendCreated, sendSuccess } from "../../../core/utils/response";
 import { plansService } from "../../../modules/plans/plans.service";
 
 export const superadminPlanController = {
-  async list(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const data = await plansService.list(req.query);
-      sendSuccess(res, data);
-    } catch (err) {
-      next(err);
-    }
-  },
+  list: handler(async (req, res) => {
+    const data = await plansService.list(req.query);
+    sendSuccess(res, data);
+  }),
 
-  async select(_req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      sendSuccess(res, await plansService.listForSelect());
-    } catch (err) {
-      next(err);
-    }
-  },
+  select: handler(async (_req, res) => {
+    sendSuccess(res, await plansService.listForSelect());
+  }),
 
-  async subscribers(_req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      sendSuccess(res, await plansService.listSubscribers());
-    } catch (err) {
-      next(err);
-    }
-  },
+  subscribers: handler(async (_req, res) => {
+    sendSuccess(res, await plansService.listSubscribers());
+  }),
 
-  async assignPlan(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      sendSuccess(res, await plansService.assignPlan(req.body));
-    } catch (err) {
-      next(err);
-    }
-  },
+  assignPlan: handler(async (req, res) => {
+    sendSuccess(res, await plansService.assignPlan(req.body));
+  }),
 
-  async getById(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const data = await plansService.getById(req.params.id as string);
-      sendSuccess(res, data);
-    } catch (err) {
-      next(err);
-    }
-  },
+  getById: handler(async (req, res) => {
+    const data = await plansService.getById(req.params.id as string);
+    sendSuccess(res, data);
+  }),
 
-  async create(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const data = await plansService.create(req.body);
-      sendCreated(res, data);
-    } catch (err) {
-      next(err);
-    }
-  },
+  create: handler(async (req, res) => {
+    const data = await plansService.create(req.body);
+    sendCreated(res, data);
+  }),
 
-  async update(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const data = await plansService.update(req.params.id as string, req.body);
-      sendSuccess(res, data);
-    } catch (err) {
-      next(err);
-    }
-  },
+  update: handler(async (req, res) => {
+    const data = await plansService.update(req.params.id as string, req.body);
+    sendSuccess(res, data);
+  }),
 
-  async remove(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const data = await plansService.remove(req.params.id as string);
-      sendSuccess(res, data);
-    } catch (err) {
-      next(err);
-    }
-  },
+  remove: handler(async (req, res) => {
+    const data = await plansService.remove(req.params.id as string);
+    sendSuccess(res, data);
+  }),
 };
