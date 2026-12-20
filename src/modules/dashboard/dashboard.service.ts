@@ -1,6 +1,6 @@
 import { TripStatus } from "@prisma/client";
 import { getTodayDate } from "../trips/trip-dates";
-import { deriveTripStatus } from "../trips/trips.service";
+import { deriveTripStatus } from "../trips/trip-schedule";
 import { dashboardRepository } from "./dashboard.repository";
 
 export const dashboardService = {

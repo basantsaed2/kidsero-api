@@ -1,12 +1,8 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { BadRequestError, ConflictError, NotFoundError } from "../../../src/core/errors/app-error";
-import {
-  computeInitialRunDates,
-  deriveTripStatus,
-  tripsService,
-  validateScheduleRules,
-} from "../../../src/modules/trips/trips.service";
+import { computeInitialRunDates, deriveTripStatus, validateScheduleRules } from "../../../src/modules/trips/trip-schedule";
+import { tripsService } from "../../../src/modules/trips/trips.service";
 import { tripsRepository } from "../../../src/modules/trips/trips.repository";
 
 describe("Phase 8: Trips & Trip Runs", () => {

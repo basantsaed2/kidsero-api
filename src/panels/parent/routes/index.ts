@@ -7,6 +7,9 @@ import childrenRoutes from "./children.routes";
 import homeRoutes from "./home.routes";
 import notificationRoutes from "./notification.routes";
 import profileRoutes from "./profile.routes";
+import parentPlanRoutes from "./parent-plan.routes";
+import paymentMethodRoutes from "./payment-method.routes";
+import subscribeRoutes from "./subscribe.routes";
 import subscriptionRoutes from "./subscription.routes";
 import paymentRoutes from "./payment.routes";
 import attendanceRoutes from "./attendance.routes";
@@ -17,6 +20,7 @@ import blockRoutes from "./block.routes";
 import purchaseRoutes from "./purchase.routes";
 import purchaseLimitRoutes from "./purchase-limit.routes";
 import abonehRoutes from "./aboneh.routes";
+import abonehSubscriptionRoutes from "./aboneh-subscription.routes";
 import rideOfferRoutes from "./ride-offer.routes";
 import schoolBusRequestRoutes from "./school-bus-request.routes";
 
@@ -28,7 +32,10 @@ router.use("/children", childrenRoutes);
 router.use("/home", homeRoutes);
 router.use("/notifications", notificationRoutes);
 router.use("/devices", deviceRoutes);
-router.use("/", subscriptionRoutes);
+router.use("/parent-plans", parentPlanRoutes);
+router.use("/payment-methods", paymentMethodRoutes);
+router.use("/subscribe", subscribeRoutes);
+router.use("/subscription", subscriptionRoutes);
 router.use("/payments", paymentRoutes);
 router.use("/attendance", attendanceRoutes);
 router.use("/transfer-requests", transferRequestRoutes);
@@ -39,6 +46,7 @@ router.use("/purchases", purchaseRoutes);
 router.use("/purchase-limits", purchaseLimitRoutes);
 router.use("/ride-offers", rideOfferRoutes);
 router.use("/school-bus-requests", schoolBusRequestRoutes);
-router.use("/", abonehRoutes); // /aboneh and /aboneh-subscriptions
+router.use("/aboneh", abonehRoutes);
+router.use("/aboneh-subscriptions", abonehSubscriptionRoutes);
 
 export default router;

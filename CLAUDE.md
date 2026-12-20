@@ -2,7 +2,7 @@
 
 ## Routes Structure (applies to the whole project)
 - Each panel (`superadmin`, `organization`, `driver`, `parent`) has `src/panels/<panel>/routes/` with one file per module (`<module>.routes.ts`), using paths relative to the mount point (`"/"` and `"/:id"`).
-- `src/panels/<panel>/routes/index.ts` mounts all module routers (e.g. `router.use("/role", roleRoutes)`).
+- `src/panels/<panel>/routes/index.ts` mounts all module routers (e.g. `router.use("/role", roleRoutes)`). Never mount a router on `"/"`: each top-level path gets its own prefix and file (parent: `/parent-plans`, `/payment-methods`, `/subscribe`, `/subscription`, `/aboneh`, `/aboneh-subscriptions`; checked by `test/panels/parent-route-mounts.test.ts`).
 - `src/panels/<panel>/<panel>.routes.ts` stays tiny: unauthenticated `POST /login` first (with `loginRateLimiter`), then `authenticate` + `requirePanel("<panel>")` once, then the protected `routes/index.ts` router.
 - Static paths (`/permissions`, `/types`, `/history`, `/existing`, `/add-existing`, `/invoice/:orgId`, `/generate-invoice/:orgId`, etc.) MUST be registered BEFORE `/:id`.
 - Controllers stay in `src/panels/<panel>/controllers/`, one per module. Every async method is `name: handler(async (req, res) => { ... })` (`src/core/utils/handler.ts`), no hand-written `try/catch → next(err)`. JWT context comes from the panel's `controllers/context.ts` (`getOrgId`, `getDriverContext`, `getParentId`, `getDepartment`), never a local copy.
@@ -21,6 +21,7 @@
 - Their tests mirror them: `test/services/<provider>/`.
 
 ## Trip PUT Update Rule
+- Code: `src/modules/trips/trip-update-rules.ts` (`planTripUpdate`, pure: the 409s and which runs to cancel or create; tests in `test/modules/trips/trip-update-rules.test.ts`). Schedule rules (`validateScheduleRules`, `computeInitialRunDates`, `deriveTripStatus`) are in `trip-schedule.ts`. `trips.service.ts` loads, checks driver/vehicle/route/students and writes.
 - If any run of the trip is `inProgress` or `finished`, changing `frequency`, `repeatType`, `startDate`, or `rideType` returns `409`.
 - Moving `endDate` before the last `inProgress`/`finished` run returns `409`. Moving `endDate` earlier than existing `notStarted` runs marks those runs as `canceled` (never hard-delete). Moving `endDate` later generates only the new runs after the last existing run.
 - Changes to `driverId`, `coordinatorId`, `vehicleId`, `routeId`, `students`, and `startTime` apply only to `notStarted` runs; `inProgress`, `finished`, and `canceled` runs are never modified.

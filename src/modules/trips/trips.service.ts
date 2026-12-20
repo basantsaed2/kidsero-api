@@ -1,112 +1,18 @@
-import { Frequency, Prisma, RepeatType, RideType, TripStatus } from "@prisma/client";
-import {
-  BadRequestError,
-  ConflictError,
-  NotFoundError,
-} from "../../core/errors/app-error";
+/**
+ * Trips (contract §2.14). The schedule rules live in trip-schedule.ts and the
+ * PUT rules in trip-update-rules.ts; this file loads, checks the referenced
+ * entities and writes.
+ */
+import { RideType, TripStatus } from "@prisma/client";
+import { BadRequestError, ConflictError, NotFoundError } from "../../core/errors/app-error";
 import { moneyToNumber, toDecimal } from "../../core/utils/money";
 import { buildPaginatedResult, parsePagination } from "../../core/utils/pagination";
 import { kickPushDispatch } from "../../services/notifications/push-dispatcher";
-import { addDays, enumerateDateRange, getTodayDate } from "./trip-dates";
+import { enumerateDateRange, getTodayDate } from "./trip-dates";
+import { computeInitialRunDates, deriveTripStatus, validateScheduleRules } from "./trip-schedule";
+import { planTripUpdate } from "./trip-update-rules";
 import { tripsRepository, TripWithRelations } from "./trips.repository";
 import { CreateTripInput, UpdateTripInput } from "./trips.schema";
-
-export function validateScheduleRules(params: {
-  frequency: Frequency;
-  repeatType: RepeatType | null | undefined;
-  startDate: string;
-  endDate: string | null | undefined;
-}) {
-  if (params.frequency === "once") {
-    if (params.repeatType !== null && params.repeatType !== undefined) {
-      throw new BadRequestError("Validation failed", [
-        { field: "repeatType", message: "repeatType must not be sent when frequency is once" },
-      ]);
-    }
-    if (params.endDate !== null && params.endDate !== undefined) {
-      throw new BadRequestError("Validation failed", [
-        { field: "endDate", message: "endDate must not be sent when frequency is once" },
-      ]);
-    }
-    return;
-  }
-
-  // frequency === "repeat"
-  if (!params.repeatType) {
-    throw new BadRequestError("Validation failed", [
-      { field: "repeatType", message: "repeatType is required when frequency is repeat" },
-    ]);
-  }
-
-  if (params.repeatType === "limited") {
-    if (!params.endDate) {
-      throw new BadRequestError("Validation failed", [
-        { field: "endDate", message: "endDate is required when repeatType is limited" },
-      ]);
-    }
-    if (params.endDate < params.startDate) {
-      throw new BadRequestError("Validation failed", [
-        { field: "endDate", message: "endDate must be on or after startDate" },
-      ]);
-    }
-  } else if (params.repeatType === "unlimited") {
-    if (params.endDate !== null && params.endDate !== undefined) {
-      throw new BadRequestError("Validation failed", [
-        { field: "endDate", message: "endDate must not be sent when repeatType is unlimited" },
-      ]);
-    }
-  }
-}
-
-/**
- * Generates initial run dates on POST:
- * - once: single run on startDate.
- * - repeat + limited: all dates in [startDate, endDate] inclusive.
- * - repeat + unlimited: lazy generation strategy — generate from startDate up to
- *   max(startDate, today) on POST so today's run is immediately available, and
- *   generate future dates lazily on query/start (idempotent via unique [tripId, date]).
- */
-export function computeInitialRunDates(
-  frequency: Frequency,
-  repeatType: RepeatType | null,
-  startDate: string,
-  endDate: string | null,
-  today: string = getTodayDate()
-): string[] {
-  if (frequency === "once") {
-    return [startDate];
-  }
-  if (repeatType === "limited" && endDate) {
-    return enumerateDateRange(startDate, endDate);
-  }
-  // unlimited
-  const upperBound = startDate > today ? startDate : today;
-  return enumerateDateRange(startDate, upperBound);
-}
-
-export function deriveTripStatus(
-  trip: {
-    isCanceled: boolean;
-    frequency: Frequency;
-    runs: Array<{ date: string; status: TripStatus }>;
-  },
-  today: string = getTodayDate()
-): TripStatus {
-  if (trip.isCanceled) return "canceled";
-
-  if (trip.frequency === "once") {
-    return trip.runs[0]?.status ?? "notStarted";
-  }
-
-  const todayRun = trip.runs.find((r) => r.date === today);
-  if (todayRun) return todayRun.status;
-
-  const nextUpcoming = trip.runs.find((r) => r.date > today);
-  if (nextUpcoming) return nextUpcoming.status;
-
-  const latest = trip.runs[trip.runs.length - 1];
-  return latest?.status ?? "notStarted";
-}
 
 /** All the school ever learns about a refused request (contract v1.7 §23). */
 export const REMOVED_BY_PARENT_REASON = "The parent removed the student";
@@ -403,75 +309,17 @@ export const tripsService = {
   },
 
   /**
-   * Trip PUT Update Rule (contract §2.14 is silent on partial/active updates):
-   * 1. Canceled trips cannot be updated (409).
-   * 2. If any run is `inProgress` or `finished`, changing `frequency`, `repeatType`,
-   *    `startDate`, or `rideType` is forbidden (409).
-   * 3. Moving `endDate` before the last `inProgress`/`finished` run returns 409.
-   *    Moving `endDate` earlier than existing `notStarted` runs marks those runs as
-   *    `canceled` (never hard-deleted). Moving `endDate` later generates only the
-   *    new runs after the last existing run's date.
-   * 4. `driverId`, `coordinatorId`, `vehicleId`, `routeId`, `students`, `startTime`
-   *    changes apply only to `notStarted` runs; `inProgress`, `finished`, and
-   *    `canceled` runs are never modified.
+   * PUT: the rules (409s, canceled runs, new runs) are in planTripUpdate
+   * (trip-update-rules.ts). Changes to driver, coordinator, vehicle, route,
+   * students and startTime reach notStarted runs only (repository).
    */
   async update(organizationId: string, id: string, input: UpdateTripInput, aboneh = false) {
     assertPrice(input.price, { aboneh, required: false });
     const existing = await tripsRepository.findById(organizationId, id);
     if (!existing) throw new NotFoundError("Trip not found");
 
-    if (existing.isCanceled) {
-      throw new ConflictError("Canceled trip cannot be updated");
-    }
-
-    const activeOrFinishedRuns = existing.runs.filter(
-      (r) => r.status === "inProgress" || r.status === "finished"
-    );
-    const hasActiveOrFinished = activeOrFinishedRuns.length > 0;
-
-    if (hasActiveOrFinished) {
-      if (
-        (input.frequency !== undefined && input.frequency !== existing.frequency) ||
-        (input.repeatType !== undefined && input.repeatType !== existing.repeatType) ||
-        (input.startDate !== undefined && input.startDate !== existing.startDate) ||
-        (input.rideType !== undefined && input.rideType !== existing.rideType)
-      ) {
-        throw new ConflictError(
-          "Cannot change frequency, repeatType, startDate, or rideType when runs are inProgress or finished"
-        );
-      }
-    }
-
-    const nextFrequency = input.frequency ?? existing.frequency;
-    const nextRepeatType =
-      input.repeatType !== undefined
-        ? input.repeatType
-        : nextFrequency === "once"
-          ? null
-          : existing.repeatType;
-    const nextStartDate = input.startDate ?? existing.startDate;
-    const nextEndDate =
-      input.endDate !== undefined
-        ? input.endDate
-        : nextFrequency === "once" || nextRepeatType === "unlimited"
-          ? null
-          : existing.endDate;
-
-    validateScheduleRules({
-      frequency: nextFrequency,
-      repeatType: nextRepeatType,
-      startDate: nextStartDate,
-      endDate: nextEndDate,
-    });
-
-    if (nextEndDate && activeOrFinishedRuns.length > 0) {
-      const lastLockedDate = activeOrFinishedRuns[activeOrFinishedRuns.length - 1]!.date;
-      if (nextEndDate < lastLockedDate) {
-        throw new ConflictError(
-          "Cannot move endDate before an inProgress or finished run"
-        );
-      }
-    }
+    const today = getTodayDate();
+    const plan = planTripUpdate(existing, input, today);
 
     const students = input.students
       ? input.students.map((s) => ({
@@ -490,63 +338,11 @@ export const tripsService = {
       aboneh,
     });
 
-    const today = getTodayDate();
-    let cancelAllNotStarted = false;
-    let cancelNotStartedAfterDate: string | undefined;
-    let newRunDates: string[] | undefined;
-
-    const scheduleStructureChanged =
-      !hasActiveOrFinished &&
-      (input.frequency !== undefined ||
-        input.repeatType !== undefined ||
-        input.startDate !== undefined);
-
-    if (scheduleStructureChanged) {
-      cancelAllNotStarted = true;
-      newRunDates = computeInitialRunDates(
-        nextFrequency,
-        nextRepeatType ?? null,
-        nextStartDate,
-        nextEndDate ?? null,
-        today
-      );
-    } else if (input.endDate !== undefined && nextEndDate !== existing.endDate) {
-      if (nextEndDate && existing.endDate && nextEndDate < existing.endDate) {
-        cancelNotStartedAfterDate = nextEndDate;
-      } else if (nextEndDate && (!existing.endDate || nextEndDate > existing.endDate)) {
-        const lastExistingDate = existing.runs[existing.runs.length - 1]?.date;
-        const startNewFrom = lastExistingDate ? addDays(lastExistingDate, 1) : nextStartDate;
-        newRunDates = enumerateDateRange(startNewFrom, nextEndDate);
-      }
-    }
-
-    const tripData: Prisma.TripUncheckedUpdateInput = {};
-    if (input.rideName !== undefined) tripData.rideName = input.rideName;
-    if (input.rideNameAr !== undefined) tripData.rideNameAr = input.rideNameAr;
-    if (input.rideType !== undefined) tripData.rideType = input.rideType;
-    if (input.frequency !== undefined) tripData.frequency = input.frequency;
-    if (input.repeatType !== undefined || nextFrequency === "once") {
-      tripData.repeatType = nextRepeatType ?? null;
-    }
-    if (input.startDate !== undefined) tripData.startDate = input.startDate;
-    if (input.endDate !== undefined || nextFrequency === "once" || nextRepeatType === "unlimited") {
-      tripData.endDate = nextEndDate ?? null;
-    }
-    if (input.startTime !== undefined) tripData.startTime = input.startTime;
-    if (input.driverId !== undefined) tripData.driverId = input.driverId;
-    if (input.coordinatorId !== undefined) tripData.coordinatorId = input.coordinatorId;
-    if (input.vehicleId !== undefined) tripData.vehicleId = input.vehicleId;
-    if (input.routeId !== undefined) tripData.routeId = input.routeId;
-    if (input.price !== undefined) tripData.price = toDecimal(input.price);
-
     const updated = await tripsRepository.updateScheduleAndRuns(organizationId, id, {
-      tripData,
+      ...plan,
       students,
       driverIdForNotStarted: input.driverId,
       coordinatorIdForNotStarted: input.coordinatorId,
-      cancelAllNotStarted,
-      cancelNotStartedAfterDate,
-      newRunDates,
       runDriverId: input.driverId ?? existing.driver.id,
       runCoordinatorId:
         input.coordinatorId !== undefined ? input.coordinatorId : (existing.coordinator?.id ?? null),
