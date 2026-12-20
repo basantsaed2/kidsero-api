@@ -1,7 +1,8 @@
 /**
  * In-memory stand-in for the Prisma client used by the Phase 3 code
  * (financial departments, catalog, purchases, wallets, payouts, blocks, audit,
- * idempotency, reconciliation). Tests never touch MySQL.
+ * idempotency, reconciliation) and the v1.7 Aboneh code (ride offers, driver
+ * wallets). Tests never touch MySQL.
  *
  * It is a small generic engine over the query shapes the code uses: where
  * (equality, in, not, gt/gte/lt/lte, contains, OR/AND, to-one relation filters,
@@ -69,6 +70,16 @@ const RELATIONS: Record<string, Record<string, Rel>> = {
   Parent: { children: { model: "ParentStudent", kind: "many", fk: "parentId" } },
   ParentSubscription: { parent: { model: "Parent", kind: "one", fk: "parentId" } },
   Student: {},
+  // Contract v1.7 (Aboneh): ride offers, driver wallets.
+  RideOffer: {
+    student: { model: "Student", kind: "one", fk: "studentId" },
+    replies: { model: "RideOfferReply", kind: "many", fk: "offerId" },
+  },
+  RideOfferReply: {
+    organization: { model: "Organization", kind: "one", fk: "organizationId" },
+    driver: { model: "Driver", kind: "one", fk: "driverId" },
+    vehicle: { model: "Vehicle", kind: "one", fk: "vehicleId" },
+  },
 };
 
 /** accessor → model */
@@ -96,6 +107,12 @@ const ACCESSORS: Record<string, string> = {
   idempotencyKey: "IdempotencyKey",
   revokedToken: "RevokedToken",
   admin: "Admin",
+  driver: "Driver",
+  vehicle: "Vehicle",
+  driverWalletTransaction: "DriverWalletTransaction",
+  rideOffer: "RideOffer",
+  rideOfferReply: "RideOfferReply",
+  abonehSubscription: "AbonehSubscription",
 };
 
 /** Unique indexes: [fields] (compound key name = fields joined by "_"). */
@@ -110,6 +127,8 @@ const UNIQUES: Record<string, string[][]> = {
   IdempotencyKey: [["scope", "key"]],
   RevokedToken: [["jti"]],
   Payment: [["paymobTransactionId"]],
+  RideOfferReply: [["offerId", "organizationId"]],
+  AbonehSubscription: [["rideOfferId"]],
 };
 
 /** ON DELETE CASCADE foreign keys (child model, FK field), as in the schema. */
@@ -131,6 +150,10 @@ const DEFAULTS: Record<string, () => Row> = {
   Payment: () => ({ status: "pending", claimedAt: null, claimedRef: null, paidAt: null, currency: "EGP", paymobTransactionId: null }),
   IdempotencyKey: () => ({ responseStatus: null, responseBody: null }),
   PurchaseBlock: () => ({ categoryId: null, productId: null }),
+  Driver: () => ({ walletBalance: new Prisma.Decimal(0) }),
+  RideOffer: () => ({ status: "open" }),
+  RideOfferReply: () => ({ status: "pending", note: null, driverId: null, vehicleId: null }),
+  AbonehSubscription: () => ({ tripId: null, rideOfferId: null, feePercentage: null, platformFee: null, rejectReason: null, decidedAt: null }),
 };
 
 const isPlainObject = (v: unknown): v is Row =>
@@ -367,7 +390,10 @@ export class FakeFinanceDb {
   }
 
   private isDecimalField(k: string) {
-    return ["amount", "price", "total", "unitPrice", "lineTotal", "walletBalance", "availableBalance", "pendingPayout", "dailyPurchaseLimit"].includes(k);
+    return [
+      "amount", "price", "total", "unitPrice", "lineTotal", "walletBalance", "availableBalance", "pendingPayout",
+      "dailyPurchaseLimit", "suggestedPrice", "percentage", "feePercentage", "platformFee",
+    ].includes(k);
   }
 
   // ── model API ────────────────────────────────────────────────────────────
@@ -444,6 +470,17 @@ export class FakeFinanceDb {
         await guard("findUnique");
         const row = this.t(model).find((r) => this.match(model, r, args.where));
         return row ? this.shape(model, row, args) : null;
+      },
+      findUniqueOrThrow: async (args: Row) => {
+        await guard("findUniqueOrThrow");
+        const row = this.t(model).find((r) => this.match(model, r, args.where));
+        if (!row) {
+          throw new Prisma.PrismaClientKnownRequestError("No record was found", {
+            code: "P2025",
+            clientVersion: Prisma.prismaVersion.client,
+          });
+        }
+        return this.shape(model, row, args);
       },
       findFirst: async (args: Row = {}) => {
         await guard("findFirst");
